@@ -76,9 +76,10 @@ The service ships one rule group, `cts-sam`:
 | `3`  | `03` `Holding-name-mismatch-in-Sam`                         | The SAM holding's `FeatureName` is missing, a placeholder, or does not identify the same place as the CTS location name. |
 | `10` | `10` `Inconsistent-correspondence-addresses-in-CTS-and-Sam` | No SAM CPH holder's correspondence postcode is the postcode CTS sends correspondence to.                               |
 | `4`  | `04` `No-email-address-in-CTS-or-Sam`                       | No CTS keeper, correspondence or contact party has an email, and no SAM holder or owner does.                          |
+| `5`  | `05` `No-telephone-number-in-CTS-or-Sam`                    | CTS has no telephone or mobile number for its keeper, location, correspondence or contact, and no SAM holder has one.  |
 
 Each issue carries the rule number, error code and description, and the supporting CTS and SAM
-fields. Rule 4's issues carry only the SAM holding, never anyone's contact details.
+fields. Rule 4's and rule 5's issues carry only the SAM holding, never anyone's contact details.
 
 Two admin settings widen what rule 4 counts as an email: `rule04IncludeSamKeepers` adds SAM
 keepers' emails, and `rule04IncludeCtsLocationEmail` adds the CTS location's own email. Both are

@@ -12,8 +12,8 @@ namespace Cleanse.Rules.Krds;
 /// <remarks>
 /// One query does the whole primary pass. The SAM holding is a left join so that its absence —
 /// which is what rule 2 detects — arrives as a null rather than a missing row, and the species
-/// codes, party addresses and party emails come from correlated subqueries rather than a second
-/// round trip per record, so the pass costs one scan instead of one query per holding.
+/// codes, party addresses, emails and telephone numbers come from correlated subqueries rather than
+/// a second round trip per record, so the pass costs one scan instead of one query per holding.
 /// </remarks>
 internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
 {
@@ -79,7 +79,29 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                           FROM PartyRole pr
                           JOIN Party p ON p.Id = pr.PartyId
                          WHERE pr.HoldingId = h.Id
-                           AND p.Email IS NOT NULL))
+                           AND p.Email IS NOT NULL)),
+               c.KeeperTelNumber,
+               c.KeeperMobileNumber,
+               c.LocationTelNumber,
+               c.LocationMobileNumber,
+               c.CorrespondenceTelNumber,
+               c.CorrespondenceMobileNumber,
+               c.ContactTelNumber,
+               c.ContactMobileNumber,
+               (SELECT GROUP_CONCAT(phone, char(30))
+                  FROM (SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                               || p.Telephone AS phone
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Telephone IS NOT NULL
+                        UNION
+                        SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                               || p.Mobile
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Mobile IS NOT NULL))
           FROM CtsOpenLocation c
           LEFT JOIN Holding h ON h.Cph = c.Cph
          WHERE c.Cph GLOB '{CphPattern}'
@@ -156,7 +178,16 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                 CtsCorrespondenceEmailAddress = Text(reader, 29),
                 CtsContactEmailAddress = Text(reader, 30),
                 CtsLocationEmailAddress = Text(reader, 31),
-                SamPartyEmails = PartyEmails(reader.IsDBNull(32) ? null : reader.GetString(32))
+                SamPartyEmails = PartyEmails(reader.IsDBNull(32) ? null : reader.GetString(32)),
+                CtsKeeperTelNumber = Text(reader, 33),
+                CtsKeeperMobileNumber = Text(reader, 34),
+                CtsLocationTelNumber = Text(reader, 35),
+                CtsLocationMobileNumber = Text(reader, 36),
+                CtsCorrespondenceTelNumber = Text(reader, 37),
+                CtsCorrespondenceMobileNumber = Text(reader, 38),
+                CtsContactTelNumber = Text(reader, 39),
+                CtsContactMobileNumber = Text(reader, 40),
+                SamPartyTelephones = PartyTelephones(reader.IsDBNull(41) ? null : reader.GetString(41))
             };
         }
     }
@@ -233,34 +264,45 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     /// whereas <c>PartyContact</c> only arrived with Data Bridge 0.502.0, so an older snapshot still
     /// runs.
     /// </remarks>
-    private static IReadOnlyList<SamPartyEmail> PartyEmails(string? packed)
+    private static IReadOnlyList<SamPartyEmail> PartyEmails(string? packed) =>
+        [.. PartyValues(packed).Select(value => new SamPartyEmail(value.PartyId, value.Role, value.Value))];
+
+    /// <summary>
+    /// Unpacks the telephone column the same way. <c>Party.Telephone</c> and <c>Party.Mobile</c>
+    /// stand in for <c>PartyContact</c> for the same reasons as <c>Party.Email</c>.
+    /// </summary>
+    private static IReadOnlyList<SamPartyTelephone> PartyTelephones(string? packed) =>
+        [.. PartyValues(packed).Select(value => new SamPartyTelephone(value.PartyId, value.Role, value.Value))];
+
+    /// <summary>Party, role and value per record separator; cleaned, distinct and in a stable order.</summary>
+    private static IEnumerable<(string PartyId, string Role, string Value)> PartyValues(string? packed)
     {
         if (string.IsNullOrEmpty(packed))
         {
             return [];
         }
 
-        var emails = new List<SamPartyEmail>();
+        var values = new List<(string PartyId, string Role, string Value)>();
         foreach (var entry in packed.Split(PartySeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var fields = entry.Split(FieldSeparator);
             if (fields.Length != 3
                 || Clean(fields[0]) is not { } partyId
                 || Clean(fields[1]) is not { } role
-                || Clean(fields[2]) is not { } email)
+                || Clean(fields[2]) is not { } value)
             {
                 // Not something this adapter wrote; belt and braces against a schema change.
                 continue;
             }
 
-            emails.Add(new SamPartyEmail(partyId, role, email));
+            values.Add((partyId, role, value));
         }
 
-        return [.. emails
+        return values
             .Distinct()
-            .OrderBy(email => email.SourcePartyId, StringComparer.Ordinal)
-            .ThenBy(email => email.Role, StringComparer.Ordinal)
-            .ThenBy(email => email.Email, StringComparer.Ordinal)];
+            .OrderBy(value => value.PartyId, StringComparer.Ordinal)
+            .ThenBy(value => value.Role, StringComparer.Ordinal)
+            .ThenBy(value => value.Value, StringComparer.Ordinal);
     }
 
     private static IReadOnlySet<string> SpeciesCodes(string? concatenated)

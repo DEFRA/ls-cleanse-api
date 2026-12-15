@@ -145,6 +145,41 @@ public class KrdsSqliteDataSourceSyntheticTests
         Assert.Null(records["02/100/0001"].CtsKeeperEmailAddress);
     }
 
+    [Fact]
+    public async Task Reads_the_telephone_numbers_rule_5_looks_for()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cleanse-synthetic-{Guid.NewGuid():N}.sqlite");
+        await CreateSnapshotAsync(path);
+
+        await using var source = new KrdsSqliteDataSource(new KrdsSnapshot(path, ownsFile: true, "synthetic"));
+
+        var records = new Dictionary<string, CtsSamRecord>();
+        await foreach (var record in source.StreamRecordsAsync(TestContext.Current.CancellationToken))
+        {
+            records[record.Cph.Value] = record;
+        }
+
+        var both = records["01/036/8000"];
+        Assert.Equal("01525 716666", both.CtsKeeperTelNumber);
+        Assert.Null(both.CtsKeeperMobileNumber);
+        Assert.Equal("07700 900003", both.CtsLocationMobileNumber);
+        Assert.Null(both.CtsContactTelNumber);
+
+        // A telephone and a mobile per party and role, cleaned like every other value.
+        Assert.Equal(
+            [
+                new SamPartyTelephone("C100", "holder", "01525 111111"),
+                new SamPartyTelephone("C100", "holder", "07700 900001"),
+                new SamPartyTelephone("C100", "owner", "01525 111111"),
+                new SamPartyTelephone("C100", "owner", "07700 900001"),
+                new SamPartyTelephone("C200", "keeper", "07700 900002")
+            ],
+            both.SamPartyTelephones);
+
+        Assert.Empty(records["03/003/0003"].SamPartyTelephones);
+        Assert.Empty(records["02/100/0001"].SamPartyTelephones);
+    }
+
     private static async Task CreateSnapshotAsync(string path)
     {
         await using var connection = new SqliteConnection($"Data Source={path}");
@@ -158,7 +193,7 @@ public class KrdsSqliteDataSourceSyntheticTests
             CREATE TABLE HoldingAnimalProfile (HoldingId TEXT NOT NULL, AnimalSpeciesCode TEXT);
             CREATE TABLE Party (
                 Id TEXT NOT NULL, SourcePartyId TEXT, AddressLine1 TEXT, AddressStreet TEXT,
-                AddressLocality TEXT, AddressTown TEXT, AddressPostcode TEXT, Email TEXT);
+                AddressLocality TEXT, AddressTown TEXT, AddressPostcode TEXT, Email TEXT, Telephone TEXT, Mobile TEXT);
             CREATE TABLE PartyRole (Id TEXT NOT NULL, PartyId TEXT, HoldingId TEXT, HerdId TEXT, Role TEXT);
             CREATE TABLE CtsOpenLocation (
                 LocationNumber TEXT NOT NULL, Cph TEXT, PremisesType TEXT, CountyName TEXT,
@@ -166,7 +201,9 @@ public class KrdsSqliteDataSourceSyntheticTests
                 LocationAddressName TEXT, LocationAddress2 TEXT, LocationAddress3 TEXT, LocationAddress4 TEXT, LocationAddress5 TEXT, LocationPostCode TEXT,
                 CorrespondenceAddressName TEXT, CorrespondenceAddress2 TEXT, CorrespondenceAddress3 TEXT, CorrespondenceAddress4 TEXT, CorrespondenceAddress5 TEXT, CorrespondencePostCode TEXT,
                 ContactPostCode TEXT,
-                KeeperEmailAddress TEXT, CorrespondenceEmailAddress TEXT, ContactEmailAddress TEXT, LocationEmailAddress TEXT);
+                KeeperEmailAddress TEXT, CorrespondenceEmailAddress TEXT, ContactEmailAddress TEXT, LocationEmailAddress TEXT,
+                KeeperTelNumber TEXT, KeeperMobileNumber TEXT, LocationTelNumber TEXT, LocationMobileNumber TEXT,
+                CorrespondenceTelNumber TEXT, CorrespondenceMobileNumber TEXT, ContactTelNumber TEXT, ContactMobileNumber TEXT);
 
             INSERT INTO Holding (Id, Cph, FeatureName, PaonDescription, Street, Town, Locality, Postcode) VALUES
                 ('h1', '01/036/8000', 'Wood Farm', 'Wood Farm', 'Bedford Road', 'BEDFORD', 'Clophill', 'MK45 5WF'),
@@ -202,6 +239,10 @@ public class KrdsSqliteDataSourceSyntheticTests
                     'ABATTOIR', NULL, NULL, NULL, NULL, NULL,
                     NULL, NULL, NULL, NULL, NULL, NULL,
                     NULL, NULL, NULL, NULL, NULL);
+            UPDATE Party SET Telephone = '01525 111111', Mobile = '07700 900001' WHERE Id = 'p1';
+            UPDATE Party SET Mobile = ' ''07700 900002'' ' WHERE Id = 'p2';
+            UPDATE CtsOpenLocation SET KeeperTelNumber = '01525 716666', LocationMobileNumber = ' 07700 900003 ', ContactTelNumber = ''
+                WHERE Cph = '01/036/8000';
             """;
 
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);

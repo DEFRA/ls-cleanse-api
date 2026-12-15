@@ -65,6 +65,30 @@ public sealed record CtsSamRecord
     /// </summary>
     public string? CtsLocationEmailAddress { get; init; }
 
+    /// <summary>The CTS keeper party's telephone number (<c>KeeperTelNumber</c>).</summary>
+    public string? CtsKeeperTelNumber { get; init; }
+
+    /// <summary>The CTS keeper party's mobile number (<c>KeeperMobileNumber</c>).</summary>
+    public string? CtsKeeperMobileNumber { get; init; }
+
+    /// <summary>The CTS location's own telephone number (<c>LocationTelNumber</c>), from CT_LOCATIONS.</summary>
+    public string? CtsLocationTelNumber { get; init; }
+
+    /// <summary>The CTS location's own mobile number (<c>LocationMobileNumber</c>), from CT_LOCATIONS.</summary>
+    public string? CtsLocationMobileNumber { get; init; }
+
+    /// <summary>The CTS correspondence party's telephone number (<c>CorrespondenceTelNumber</c>).</summary>
+    public string? CtsCorrespondenceTelNumber { get; init; }
+
+    /// <summary>The CTS correspondence party's mobile number (<c>CorrespondenceMobileNumber</c>).</summary>
+    public string? CtsCorrespondenceMobileNumber { get; init; }
+
+    /// <summary>The CTS other-contact party's telephone number (<c>ContactTelNumber</c>).</summary>
+    public string? CtsContactTelNumber { get; init; }
+
+    /// <summary>The CTS other-contact party's mobile number (<c>ContactMobileNumber</c>).</summary>
+    public string? CtsContactMobileNumber { get; init; }
+
     /// <summary>Null when SAM holds no holding for this CPH.</summary>
     public string? SamHoldingId { get; init; }
 
@@ -96,6 +120,13 @@ public sealed record CtsSamRecord
     /// role. Empty when SAM holds no holding, or no email for any of its parties.
     /// </summary>
     public IReadOnlyList<SamPartyEmail> SamPartyEmails { get; init; } = [];
+
+    /// <summary>
+    /// The telephone and mobile numbers of every party involved with the holding that has one, one
+    /// entry per party, role and number. Empty when SAM holds no holding, or no number for any of
+    /// its parties.
+    /// </summary>
+    public IReadOnlyList<SamPartyTelephone> SamPartyTelephones { get; init; } = [];
 
     /// <summary>The distinct animal species codes SAM records against the holding.</summary>
     public IReadOnlySet<string> SamSpeciesCodes { get; init; } =
