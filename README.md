@@ -75,9 +75,15 @@ The service ships one rule group, `cts-sam`:
 | `1`  | `01` `No-cattle-unit-in-Sam`                                | The SAM holding records no animal species code of `BSN`, `CTT` or `BFF`.                                               |
 | `3`  | `03` `Holding-name-mismatch-in-Sam`                         | The SAM holding's `FeatureName` is missing, a placeholder, or does not identify the same place as the CTS location name. |
 | `10` | `10` `Inconsistent-correspondence-addresses-in-CTS-and-Sam` | No SAM CPH holder's correspondence postcode is the postcode CTS sends correspondence to.                               |
+| `4`  | `04` `No-email-address-in-CTS-or-Sam`                       | No CTS keeper, correspondence or contact party has an email, and no SAM holder or owner does.                          |
 
 Each issue carries the rule number, error code and description, and the supporting CTS and SAM
-fields.
+fields. Rule 4's issues carry only the SAM holding, never anyone's contact details.
+
+Two admin settings widen what rule 4 counts as an email: `rule04IncludeSamKeepers` adds SAM
+keepers' emails, and `rule04IncludeCtsLocationEmail` adds the CTS location's own email. Both are
+off until an admin turns them on. A run reads the settings once, when it starts, so a change applies
+from the next run, which closes or reopens the issues it accounts for.
 
 A run starts every day at `Rules:DailyRunAtUtc` (01:00 UTC by default) and can be started on demand
 with `POST /v1/runs/trigger`. Only one run per group is in flight at a time; if the service is
@@ -150,10 +156,11 @@ Only the front-end may change the lists; it decides who is an admin.
 
 | Method | Route          | Purpose                                                                                   |
 | ------ | -------------- | ----------------------------------------------------------------------------------------- |
-| `GET`  | `/v1/settings` | The service-wide settings. `minimumIssueAgeDays` is 14 until an admin changes it.         |
-| `PUT`  | `/v1/settings` | Change them. `minimumIssueAgeDays` must be a whole number from 0, which lists every issue, to 365. |
+| `GET`  | `/v1/settings` | The service-wide settings. `minimumIssueAgeDays` is 14 until an admin changes it; `rule04IncludeSamKeepers` and `rule04IncludeCtsLocationEmail` are `false`. |
+| `PUT`  | `/v1/settings` | Change them. `minimumIssueAgeDays` must be a whole number from 0, which lists every issue, to 365. A rule 4 switch left out keeps its value. |
 
-Only the front-end may change the settings, and a reset keeps them.
+Only the front-end may change the settings, and a reset keeps them. Each change is audited under
+the setting's own name.
 
 ### SPOL datasets and imports
 

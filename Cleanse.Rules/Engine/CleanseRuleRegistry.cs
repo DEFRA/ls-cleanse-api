@@ -63,7 +63,8 @@ public sealed class CleanseRuleRegistry
         new Rule02CtsCphNotInSam(),
         new Rule01SamNoCattleUnit(),
         new Rule03SamHoldingNameMismatch(),
-        new Rule10CorrespondenceAddressMismatch()
+        new Rule10CorrespondenceAddressMismatch(),
+        new Rule04NoEmailAddress()
     ];
 
     public ICleanseRule? ByNumber(string ruleNumber) =>

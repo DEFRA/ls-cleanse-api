@@ -71,6 +71,31 @@ public sealed class SettingsEndpointTests(ApiFactory factory) : IClassFixture<Ap
     }
 
     [Fact]
+    public async Task Rule_4s_switches_are_off_until_turned_on_and_one_left_out_keeps_its_value()
+    {
+        using var host = factory.WithWebHostBuilder(_ => { });
+        using var client = Authenticated(host);
+
+        var initial = await (await client.GetAsync("/v1/settings")).ReadJsonAsync();
+        Assert.False(initial.GetProperty("rule04IncludeSamKeepers").GetBoolean());
+        Assert.False(initial.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
+
+        var turnedOn = await client.PutJsonAsync("/v1/settings", new
+        {
+            minimumIssueAgeDays = 14,
+            rule04IncludeSamKeepers = true,
+            rule04IncludeCtsLocationEmail = true
+        });
+        Assert.Equal(HttpStatusCode.OK, turnedOn.StatusCode);
+
+        await client.PutJsonAsync("/v1/settings", new { minimumIssueAgeDays = 14, rule04IncludeSamKeepers = false });
+
+        var settings = await (await client.GetAsync("/v1/settings")).ReadJsonAsync();
+        Assert.False(settings.GetProperty("rule04IncludeSamKeepers").GetBoolean());
+        Assert.True(settings.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
+    }
+
+    [Fact]
     public async Task Only_the_front_end_may_change_the_settings()
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

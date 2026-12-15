@@ -1142,6 +1142,18 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("minimum_issue_age_days");
 
+                    b.Property<bool>("Rule04IncludeCtsLocationEmail")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("rule04_include_cts_location_email");
+
+                    b.Property<bool>("Rule04IncludeSamKeepers")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("rule04_include_sam_keepers");
+
                     b.HasKey("Id");
 
                     b.ToTable("service_settings", null, t =>

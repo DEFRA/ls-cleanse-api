@@ -90,8 +90,11 @@ public sealed record AddCodedValueRequest(
 
 public sealed record SetCodedValueActiveRequest([property: Required] bool? IsActive);
 
+/// <summary>A rule 4 switch left out keeps the value it has.</summary>
 public sealed record UpdateSettingsRequest(
-    [property: Required, Range(0, ServiceSettings.MaxMinimumIssueAgeDays)] int? MinimumIssueAgeDays);
+    [property: Required, Range(0, ServiceSettings.MaxMinimumIssueAgeDays)] int? MinimumIssueAgeDays,
+    bool? Rule04IncludeSamKeepers = null,
+    bool? Rule04IncludeCtsLocationEmail = null);
 
 /// <summary>Without a name, the dataset is named after when it was created.</summary>
 public sealed record CreateSpolDatasetRequest(

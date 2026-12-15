@@ -14,7 +14,7 @@ public class CleanseRuleRegistryTests
     {
         var registry = new CleanseRuleRegistry(CleanseRuleRegistry.CreateDefaultRules());
 
-        Assert.Equal(["2", "1", "3", "10"], registry.All.Select(r => r.Descriptor.RuleNumber));
+        Assert.Equal(["2", "1", "3", "10", "4"], registry.All.Select(r => r.Descriptor.RuleNumber));
     }
 
     [Fact]
@@ -107,6 +107,22 @@ public class CleanseRuleRegistryTests
 
         Assert.Equal(["1", "3", "10"], findings.Select(f => f.Descriptor.RuleNumber));
         Assert.Equal(["10"], registry.Evaluate(Records.Context(record with { SamSpeciesCodes = new HashSet<string> { "CTT" }, CtsLocationName = null }))
+            .Select(f => f.Descriptor.RuleNumber));
+    }
+
+    [Fact]
+    public void Rule_4_is_independent_of_the_other_comparison_rules()
+    {
+        var registry = new CleanseRuleRegistry(CleanseRuleRegistry.CreateDefaultRules());
+        var record = Records.InBoth("01/036/8000", "SHP") with
+        {
+            CtsLocationName = "MANOR FARM",
+            SamPartyAddresses = [Records.Holder("C100", "LS1 1AA")],
+            CtsKeeperEmailAddress = null
+        };
+
+        Assert.Equal(["1", "3", "10", "4"], registry.Evaluate(Records.Context(record)).Select(f => f.Descriptor.RuleNumber));
+        Assert.Equal(["4"], registry.Evaluate(Records.Context(Records.InBoth() with { CtsKeeperEmailAddress = null }))
             .Select(f => f.Descriptor.RuleNumber));
     }
 

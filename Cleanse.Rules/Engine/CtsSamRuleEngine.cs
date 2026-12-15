@@ -3,6 +3,7 @@ using Cleanse.Core.Commands.Issues;
 using Cleanse.Core.Commands.Runs;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Queries.Runs;
+using Cleanse.Core.Queries.Settings;
 using Cleanse.Rules.Abstractions;
 using Cleanse.Rules.Domain;
 using Cleanse.Rules.Groups.CtsSam;
@@ -62,6 +63,11 @@ public sealed class CtsSamRuleEngine(
     {
         var tally = new Tally();
 
+        var settings = await LoadSettingsAsync(cancellationToken);
+        logger.LogInformation(
+            "Run {RunId}: rule 4 counts SAM keepers' emails {Rule04IncludeSamKeepers}, the CTS location email {Rule04IncludeCtsLocationEmail}",
+            runId, settings.Rule04IncludeSamKeepers, settings.Rule04IncludeCtsLocationEmail);
+
         await ReportAsync(runId, $"Acquiring snapshot ({dataSourceFactory.Description})", 0, 0, cancellationToken);
 
         await using var source = await dataSourceFactory.OpenAsync(cancellationToken);
@@ -75,7 +81,7 @@ public sealed class CtsSamRuleEngine(
 
         await foreach (var record in source.StreamRecordsAsync(cancellationToken))
         {
-            var context = new CtsSamRuleContext(record);
+            var context = new CtsSamRuleContext(record, settings);
             foreach (var finding in registry.Evaluate(context))
             {
                 if (!seen.Add(finding.IssueId.Value))
@@ -125,6 +131,23 @@ public sealed class CtsSamRuleEngine(
             tally.IssuesReactivated, tally.IssuesDeactivated);
 
         return Result(runId, RuleEngineOutcome.Completed, tally, null);
+    }
+
+    /// <summary>
+    /// Read once, at the start, so every record in the run is judged by the same settings: a change
+    /// an admin makes mid-run applies from the next run rather than to part of this one.
+    /// </summary>
+    private async Task<CtsSamRuleSettings> LoadSettingsAsync(CancellationToken cancellationToken)
+    {
+        var settings = await dispatcher.QueryAsync(new GetSettingsQuery(), cancellationToken);
+        if (settings.IsFailure)
+        {
+            throw new InvalidOperationException($"Could not read the rule settings: {settings.Error}");
+        }
+
+        return new CtsSamRuleSettings(
+            settings.Value.Rule04IncludeSamKeepers,
+            settings.Value.Rule04IncludeCtsLocationEmail);
     }
 
     private async Task FlushAsync(

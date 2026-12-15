@@ -12,8 +12,8 @@ namespace Cleanse.Rules.Krds;
 /// <remarks>
 /// One query does the whole primary pass. The SAM holding is a left join so that its absence —
 /// which is what rule 2 detects — arrives as a null rather than a missing row, and the species
-/// codes and party addresses come from correlated subqueries rather than a second round trip per
-/// record, so the pass costs one scan instead of one query per holding.
+/// codes, party addresses and party emails come from correlated subqueries rather than a second
+/// round trip per record, so the pass costs one scan instead of one query per holding.
 /// </remarks>
 internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
 {
@@ -68,7 +68,18 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                                         || COALESCE(p.AddressPostcode, '') AS party
                           FROM PartyRole pr
                           JOIN Party p ON p.Id = pr.PartyId
-                         WHERE pr.HoldingId = h.Id))
+                         WHERE pr.HoldingId = h.Id)),
+               c.KeeperEmailAddress,
+               c.CorrespondenceEmailAddress,
+               c.ContactEmailAddress,
+               c.LocationEmailAddress,
+               (SELECT GROUP_CONCAT(email, char(30))
+                  FROM (SELECT DISTINCT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                                        || p.Email AS email
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Email IS NOT NULL))
           FROM CtsOpenLocation c
           LEFT JOIN Holding h ON h.Cph = c.Cph
          WHERE c.Cph GLOB '{CphPattern}'
@@ -140,7 +151,12 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                 CtsCorrespondenceAddress = CtsAddress.FromLines(
                     Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23), Text(reader, 24), Text(reader, 25)),
                 CtsContactPostCode = Text(reader, 26),
-                SamPartyAddresses = PartyAddresses(reader.IsDBNull(27) ? null : reader.GetString(27))
+                SamPartyAddresses = PartyAddresses(reader.IsDBNull(27) ? null : reader.GetString(27)),
+                CtsKeeperEmailAddress = Text(reader, 28),
+                CtsCorrespondenceEmailAddress = Text(reader, 29),
+                CtsContactEmailAddress = Text(reader, 30),
+                CtsLocationEmailAddress = Text(reader, 31),
+                SamPartyEmails = PartyEmails(reader.IsDBNull(32) ? null : reader.GetString(32))
             };
         }
     }
@@ -204,6 +220,47 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
         return [.. parties
             .OrderBy(party => party.SourcePartyId, StringComparer.Ordinal)
             .ThenBy(party => party.Role, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Unpacks the email column: one party and role per record separator. Sorted here for the same
+    /// reason as the party addresses.
+    /// </summary>
+    /// <remarks>
+    /// The address is <c>Party.Email</c>, the first of the party's addresses, not every row of
+    /// <c>PartyContact</c>. Which addresses a party has does not matter to rule 4, only whether it
+    /// has one, and <c>Party.Email</c> is set exactly when it does. It is also in every snapshot,
+    /// whereas <c>PartyContact</c> only arrived with Data Bridge 0.502.0, so an older snapshot still
+    /// runs.
+    /// </remarks>
+    private static IReadOnlyList<SamPartyEmail> PartyEmails(string? packed)
+    {
+        if (string.IsNullOrEmpty(packed))
+        {
+            return [];
+        }
+
+        var emails = new List<SamPartyEmail>();
+        foreach (var entry in packed.Split(PartySeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var fields = entry.Split(FieldSeparator);
+            if (fields.Length != 3
+                || Clean(fields[0]) is not { } partyId
+                || Clean(fields[1]) is not { } role
+                || Clean(fields[2]) is not { } email)
+            {
+                // Not something this adapter wrote; belt and braces against a schema change.
+                continue;
+            }
+
+            emails.Add(new SamPartyEmail(partyId, role, email));
+        }
+
+        return [.. emails
+            .Distinct()
+            .OrderBy(email => email.SourcePartyId, StringComparer.Ordinal)
+            .ThenBy(email => email.Role, StringComparer.Ordinal)
+            .ThenBy(email => email.Email, StringComparer.Ordinal)];
     }
 
     private static IReadOnlySet<string> SpeciesCodes(string? concatenated)

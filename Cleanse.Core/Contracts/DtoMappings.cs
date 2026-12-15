@@ -62,7 +62,10 @@ internal static class DtoMappings
         value.CreatedAtUtc,
         value.UpdatedAtUtc);
 
-    public static SettingsDto ToDto(this ServiceSettings settings) => new(settings.MinimumIssueAgeDays);
+    public static SettingsDto ToDto(this ServiceSettings settings) => new(
+        settings.MinimumIssueAgeDays,
+        settings.Rule04IncludeSamKeepers,
+        settings.Rule04IncludeCtsLocationEmail);
 
     public static RuleRunDto ToDto(this RuleRun run, DateTimeOffset now) => new(
         run.RunId,

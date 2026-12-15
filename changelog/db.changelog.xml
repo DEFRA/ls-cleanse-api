@@ -138,4 +138,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0014-rule04-settings" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>Rule 4's two settings: whether SAM keepers' emails and the CTS location email count. Both start off.</comment>
+        <sqlFile path="sql/0014_rule04_settings.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>
