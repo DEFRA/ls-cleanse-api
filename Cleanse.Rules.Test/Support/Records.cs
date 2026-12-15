@@ -8,8 +8,8 @@ internal static class Records
 {
     /// <summary>
     /// A CTS location present in both systems, with a cattle unit in SAM. It has no CTS name line
-    /// (rule 3's tests rely on that) and the holder writes from the holding, at the postcode CTS
-    /// has, so it is clean for rule 10 too.
+    /// (rule 3's tests rely on that), the holder writes from the holding, at the postcode CTS has,
+    /// so it is clean for rule 10, and CTS has the keeper's email, so it is clean for rule 4 too.
     /// </summary>
     public static CtsSamRecord InBoth(string cph = "01/036/8000", params string[] speciesCodes) => new()
     {
@@ -19,6 +19,7 @@ internal static class Records
         CtsCountyName = "Bedfordshire",
         CtsKeeperSurname = "HEYWOOD LTD",
         CtsKeeperPostCode = "MK45 5WF",
+        CtsKeeperEmailAddress = "office@woodfarm.example",
         CtsLocationAddress = new CtsAddress(null, null, "CLOPHILL", "BEDFORD", null, "MK45 5WF"),
         SamHoldingId = "a8c4dd20-10ad-5f1e-86b3-9b0fdc54db57",
         SamFeatureName = "Wood Farm",
@@ -43,7 +44,7 @@ internal static class Records
         CtsCountyName = "Bedfordshire"
     };
 
-    public static CtsSamRuleContext Context(CtsSamRecord record) => new(record);
+    public static CtsSamRuleContext Context(CtsSamRecord record, CtsSamRuleSettings? settings = null) => new(record, settings);
 }
 
 /// <summary>Serves a mutable set of records, so engine tests need no database at all.</summary>

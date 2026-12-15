@@ -205,6 +205,12 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
             entity.Property(e => e.MinimumIssueAgeDays).HasColumnName("minimum_issue_age_days");
+            entity.Property(e => e.Rule04IncludeSamKeepers)
+                .HasColumnName("rule04_include_sam_keepers")
+                .HasDefaultValue(false);
+            entity.Property(e => e.Rule04IncludeCtsLocationEmail)
+                .HasColumnName("rule04_include_cts_location_email")
+                .HasDefaultValue(false);
         });
 
     /// <summary>

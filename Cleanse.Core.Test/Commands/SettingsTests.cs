@@ -17,6 +17,9 @@ public class SettingsTests
     private static async Task<IReadOnlyList<AuditEntry>> AuditAsync(CleanseHarness harness) =>
         (await harness.Audit.GetForSubjectAsync(Subject, PageRequest.Default)).Items;
 
+    private static async Task<IReadOnlyList<AuditEntry>> AuditAsync(CleanseHarness harness, string setting) =>
+        (await harness.Audit.GetForSubjectAsync(AuditSubjects.Setting(setting), PageRequest.Default)).Items;
+
     [Fact]
     public async Task The_minimum_issue_age_is_fourteen_days_until_an_admin_changes_it()
     {
@@ -77,6 +80,49 @@ public class SettingsTests
         await harness.SendAsync(new ResetDataCommand(null, TestData.Alice));
 
         Assert.Equal(7, (await harness.QueryAsync(new GetSettingsQuery())).MinimumIssueAgeDays);
+        Assert.Single(await AuditAsync(harness));
+    }
+
+    [Fact]
+    public async Task Rule_4s_switches_are_off_until_an_admin_turns_them_on()
+    {
+        using var harness = new CleanseHarness();
+
+        var settings = await harness.QueryAsync(new GetSettingsQuery());
+
+        Assert.False(settings.Rule04IncludeSamKeepers);
+        Assert.False(settings.Rule04IncludeCtsLocationEmail);
+    }
+
+    [Fact]
+    public async Task A_switch_is_saved_and_audited_under_its_own_name()
+    {
+        using var harness = new CleanseHarness();
+
+        var updated = await harness.SendAsync(new UpdateSettingsCommand(14, TestData.Alice, Rule04IncludeSamKeepers: true));
+
+        Assert.True(updated.Rule04IncludeSamKeepers);
+        Assert.False(updated.Rule04IncludeCtsLocationEmail);
+        Assert.True((await harness.QueryAsync(new GetSettingsQuery())).Rule04IncludeSamKeepers);
+        var entry = Assert.Single(await AuditAsync(harness, ServiceSettings.Rule04IncludeSamKeepersName));
+        Assert.Equal(AuditEventKind.SettingChanged, entry.Kind);
+        Assert.Equal(TestData.Alice, entry.Actor);
+        Assert.Equal(new AuditChange(nameof(ServiceSettings.Rule04IncludeSamKeepers), "false", "true"), Assert.Single(entry.Changes));
+        Assert.Empty(await AuditAsync(harness));
+        Assert.Empty(await AuditAsync(harness, ServiceSettings.Rule04IncludeCtsLocationEmailName));
+    }
+
+    [Fact]
+    public async Task A_switch_left_out_keeps_its_value()
+    {
+        using var harness = new CleanseHarness();
+        await harness.SendAsync(new UpdateSettingsCommand(14, TestData.Alice, Rule04IncludeCtsLocationEmail: true));
+
+        var updated = await harness.SendAsync(new UpdateSettingsCommand(7, TestData.Alice));
+
+        Assert.Equal(7, updated.MinimumIssueAgeDays);
+        Assert.True(updated.Rule04IncludeCtsLocationEmail);
+        Assert.Single(await AuditAsync(harness, ServiceSettings.Rule04IncludeCtsLocationEmailName));
         Assert.Single(await AuditAsync(harness));
     }
 

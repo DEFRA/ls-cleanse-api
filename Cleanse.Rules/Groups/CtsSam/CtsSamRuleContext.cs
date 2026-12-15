@@ -9,17 +9,22 @@ namespace Cleanse.Rules.Groups.CtsSam;
 /// Rules never reach back into a data source, which is what keeps them pure functions and
 /// therefore directly unit testable. The context deliberately exposes raw SAM data rather than
 /// pre-computed answers such as "has a cattle unit": deciding what the data means is the rule's
-/// job, and putting it here would spread one rule's logic across two files.
+/// job, and putting it here would spread one rule's logic across two files. The admin settings
+/// travel the same way, so a rule reads them here rather than from a store.
 /// </remarks>
 public sealed class CtsSamRuleContext
 {
-    public CtsSamRuleContext(CtsSamRecord record)
+    public CtsSamRuleContext(CtsSamRecord record, CtsSamRuleSettings? settings = null)
     {
         ArgumentNullException.ThrowIfNull(record);
         Record = record;
+        Settings = settings ?? CtsSamRuleSettings.Default;
     }
 
     public CtsSamRecord Record { get; }
+
+    /// <summary>The admin settings in force for the run this record belongs to.</summary>
+    public CtsSamRuleSettings Settings { get; }
 
     public Cph Cph => Record.Cph;
 

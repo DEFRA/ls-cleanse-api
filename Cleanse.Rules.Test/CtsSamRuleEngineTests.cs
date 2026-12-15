@@ -1,5 +1,6 @@
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Commands.Runs;
+using Cleanse.Core.Commands.Settings;
 using Cleanse.Core.DependencyInjection;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Queries.Issues;
@@ -167,6 +168,30 @@ public class CtsSamRuleEngineTests
         Assert.Equal(0, second.FindingsRaised);
         Assert.Equal(1, second.IssuesDeactivated);
         Assert.Equal("inactive", Assert.Single(await harness.GetIssuesAsync()).Status);
+    }
+
+    [Fact]
+    public async Task An_admins_rule_4_setting_applies_from_the_next_run()
+    {
+        // Reachable only through a SAM keeper, which rule 4 does not count by default.
+        var source = new FakeDataSource(Records.InBoth("04/004/0004") with
+        {
+            CtsKeeperEmailAddress = null,
+            SamPartyEmails = [new SamPartyEmail("C200", SamPartyAddress.KeeperRole, "keeper@example.test")]
+        });
+        using var harness = new EngineHarness(source);
+
+        await harness.RunAsync();
+        Assert.Equal("active", Assert.Single(await harness.GetIssuesAsync("4")).Status);
+
+        var changed = await harness.Dispatcher.SendAsync(new UpdateSettingsCommand(
+            ServiceSettings.DefaultMinimumIssueAgeDays, Actor.Human("alice"), Rule04IncludeSamKeepers: true));
+        Assert.True(changed.IsSuccess, $"{changed.Error}");
+        var second = await harness.RunAsync();
+
+        Assert.Equal(0, second.FindingsRaised);
+        Assert.Equal(1, second.IssuesDeactivated);
+        Assert.Equal("inactive", Assert.Single(await harness.GetIssuesAsync("4")).Status);
     }
 
     [Fact]

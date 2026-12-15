@@ -47,6 +47,24 @@ public sealed record CtsSamRecord
     /// <summary>The postcode of the CTS contact group, the rarest of the four.</summary>
     public string? CtsContactPostCode { get; init; }
 
+    /// <summary>
+    /// The email of the CTS keeper party (<c>KeeperEmailAddress</c>). CtsOpenLocation shows one
+    /// keeper, the latest, so a co-keeper's email is not here.
+    /// </summary>
+    public string? CtsKeeperEmailAddress { get; init; }
+
+    /// <summary>The email of the CTS correspondence party (<c>CorrespondenceEmailAddress</c>).</summary>
+    public string? CtsCorrespondenceEmailAddress { get; init; }
+
+    /// <summary>The email of the CTS other-contact party (<c>ContactEmailAddress</c>).</summary>
+    public string? CtsContactEmailAddress { get; init; }
+
+    /// <summary>
+    /// The CTS location's own email (<c>LocationEmailAddress</c>), from CT_LOCATIONS rather than
+    /// from any party.
+    /// </summary>
+    public string? CtsLocationEmailAddress { get; init; }
+
     /// <summary>Null when SAM holds no holding for this CPH.</summary>
     public string? SamHoldingId { get; init; }
 
@@ -72,6 +90,12 @@ public sealed record CtsSamRecord
     /// and role. Empty when SAM holds no holding, or no parties for it.
     /// </summary>
     public IReadOnlyList<SamPartyAddress> SamPartyAddresses { get; init; } = [];
+
+    /// <summary>
+    /// The email of every party involved with the holding that has one, one entry per party and
+    /// role. Empty when SAM holds no holding, or no email for any of its parties.
+    /// </summary>
+    public IReadOnlyList<SamPartyEmail> SamPartyEmails { get; init; } = [];
 
     /// <summary>The distinct animal species codes SAM records against the holding.</summary>
     public IReadOnlySet<string> SamSpeciesCodes { get; init; } =

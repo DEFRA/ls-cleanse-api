@@ -126,7 +126,10 @@ public sealed record CodedValueDto(
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
 
-public sealed record SettingsDto(int MinimumIssueAgeDays);
+public sealed record SettingsDto(
+    int MinimumIssueAgeDays,
+    bool Rule04IncludeSamKeepers,
+    bool Rule04IncludeCtsLocationEmail);
 
 /// <summary>
 /// Read model for a run. Progress, elapsed time and the projected completion are derived at

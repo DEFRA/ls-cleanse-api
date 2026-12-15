@@ -56,6 +56,7 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         await UpgradeUsersAsync(connection, cancellationToken);
         await UpgradeHoldingWorkflowAsync(connection, upgradingToHoldings, cancellationToken);
         await UpgradeImportDatasetsAsync(connection, cancellationToken);
+        await UpgradeRule04SettingsAsync(connection, cancellationToken);
     }
 
     private static async Task<bool> TableExistsAsync(
@@ -183,6 +184,27 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         await ExecuteAsync(connection, transaction,
             "CREATE INDEX IF NOT EXISTS ix_import_jobs_dataset ON import_jobs (dataset_id) WHERE dataset_id IS NOT NULL",
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Brings an older service_settings table up to rule 4's switches, mirroring the Rule04Settings
+    /// migration. Both start off, which is what an existing row has always meant.
+    /// </summary>
+    private static async Task UpgradeRule04SettingsAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        var columns = await ColumnsAsync(connection, transaction, "service_settings", cancellationToken);
+        foreach (var name in new[] { "rule04_include_sam_keepers", "rule04_include_cts_location_email" })
+        {
+            if (!columns.Contains(name))
+            {
+                await ExecuteAsync(connection, transaction,
+                    $"ALTER TABLE service_settings ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0", cancellationToken);
+            }
+        }
+
         await transaction.CommitAsync(cancellationToken);
     }
 

@@ -110,6 +110,41 @@ public class KrdsSqliteDataSourceSyntheticTests
         Assert.Null(ctsOnly.CtsLocationAddress!.PostCode);
     }
 
+    [Fact]
+    public async Task Reads_the_emails_rule_4_looks_for()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cleanse-synthetic-{Guid.NewGuid():N}.sqlite");
+        await CreateSnapshotAsync(path);
+
+        await using var source = new KrdsSqliteDataSource(new KrdsSnapshot(path, ownsFile: true, "synthetic"));
+
+        var records = new Dictionary<string, CtsSamRecord>();
+        await foreach (var record in source.StreamRecordsAsync(TestContext.Current.CancellationToken))
+        {
+            records[record.Cph.Value] = record;
+        }
+
+        var both = records["01/036/8000"];
+        Assert.Equal("Office@WoodFarm.example", both.CtsKeeperEmailAddress);
+        Assert.Null(both.CtsCorrespondenceEmailAddress);
+        Assert.Null(both.CtsContactEmailAddress);
+        Assert.Equal("farm@woodfarm.example", both.CtsLocationEmailAddress);
+
+        // One entry per party and role: the owner's two herds collapse, the party with no email does
+        // not appear, and the quotes the export wraps values in are stripped as everywhere else.
+        Assert.Equal(
+            [
+                new SamPartyEmail("C100", "holder", "c100@woodfarm.example"),
+                new SamPartyEmail("C100", "owner", "c100@woodfarm.example"),
+                new SamPartyEmail("C200", "keeper", "c200@example.test")
+            ],
+            both.SamPartyEmails);
+
+        Assert.Empty(records["03/003/0003"].SamPartyEmails);
+        Assert.Empty(records["02/100/0001"].SamPartyEmails);
+        Assert.Null(records["02/100/0001"].CtsKeeperEmailAddress);
+    }
+
     private static async Task CreateSnapshotAsync(string path)
     {
         await using var connection = new SqliteConnection($"Data Source={path}");
@@ -123,23 +158,24 @@ public class KrdsSqliteDataSourceSyntheticTests
             CREATE TABLE HoldingAnimalProfile (HoldingId TEXT NOT NULL, AnimalSpeciesCode TEXT);
             CREATE TABLE Party (
                 Id TEXT NOT NULL, SourcePartyId TEXT, AddressLine1 TEXT, AddressStreet TEXT,
-                AddressLocality TEXT, AddressTown TEXT, AddressPostcode TEXT);
+                AddressLocality TEXT, AddressTown TEXT, AddressPostcode TEXT, Email TEXT);
             CREATE TABLE PartyRole (Id TEXT NOT NULL, PartyId TEXT, HoldingId TEXT, HerdId TEXT, Role TEXT);
             CREATE TABLE CtsOpenLocation (
                 LocationNumber TEXT NOT NULL, Cph TEXT, PremisesType TEXT, CountyName TEXT,
                 KeeperSurname TEXT, KeeperPostCode TEXT,
                 LocationAddressName TEXT, LocationAddress2 TEXT, LocationAddress3 TEXT, LocationAddress4 TEXT, LocationAddress5 TEXT, LocationPostCode TEXT,
                 CorrespondenceAddressName TEXT, CorrespondenceAddress2 TEXT, CorrespondenceAddress3 TEXT, CorrespondenceAddress4 TEXT, CorrespondenceAddress5 TEXT, CorrespondencePostCode TEXT,
-                ContactPostCode TEXT);
+                ContactPostCode TEXT,
+                KeeperEmailAddress TEXT, CorrespondenceEmailAddress TEXT, ContactEmailAddress TEXT, LocationEmailAddress TEXT);
 
             INSERT INTO Holding (Id, Cph, FeatureName, PaonDescription, Street, Town, Locality, Postcode) VALUES
                 ('h1', '01/036/8000', 'Wood Farm', 'Wood Farm', 'Bedford Road', 'BEDFORD', 'Clophill', 'MK45 5WF'),
                 ('h3', '03/003/0003', ' ''Land At'' ', '''''', NULL, NULL, NULL, '''''');
             INSERT INTO HoldingAnimalProfile VALUES ('h1', 'CTT'), ('h1', 'SHP'), ('h1', 'CTT');
-            INSERT INTO Party (Id, SourcePartyId, AddressLine1, AddressStreet, AddressLocality, AddressTown, AddressPostcode) VALUES
-                ('p1', 'C100', 'Wood Farm', 'Bedford Road', 'Clophill', 'BEDFORD', 'MK45 5WF'),
-                ('p2', 'C200', NULL, 'High Street', '', 'AMPTHILL', 'MK45 2NA'),
-                ('p3', 'C300', ' ''High Laning Farm'' ', NULL, NULL, 'DENT', ' LA10 5QJ ');
+            INSERT INTO Party (Id, SourcePartyId, AddressLine1, AddressStreet, AddressLocality, AddressTown, AddressPostcode, Email) VALUES
+                ('p1', 'C100', 'Wood Farm', 'Bedford Road', 'Clophill', 'BEDFORD', 'MK45 5WF', 'c100@woodfarm.example'),
+                ('p2', 'C200', NULL, 'High Street', '', 'AMPTHILL', 'MK45 2NA', ' ''c200@example.test'' '),
+                ('p3', 'C300', ' ''High Laning Farm'' ', NULL, NULL, 'DENT', ' LA10 5QJ ', NULL);
             INSERT INTO PartyRole (Id, PartyId, HoldingId, HerdId, Role) VALUES
                 ('r1', 'p1', 'h1', NULL, 'holder'),
                 ('r2', 'p1', 'h1', 'herd-1', 'owner'),
@@ -149,23 +185,23 @@ public class KrdsSqliteDataSourceSyntheticTests
             INSERT INTO CtsOpenLocation (LocationNumber, Cph, PremisesType, CountyName, KeeperSurname, KeeperPostCode,
                 LocationAddressName, LocationAddress2, LocationAddress3, LocationAddress4, LocationAddress5, LocationPostCode,
                 CorrespondenceAddressName, CorrespondenceAddress2, CorrespondenceAddress3, CorrespondenceAddress4, CorrespondenceAddress5, CorrespondencePostCode,
-                ContactPostCode) VALUES
+                ContactPostCode, KeeperEmailAddress, CorrespondenceEmailAddress, ContactEmailAddress, LocationEmailAddress) VALUES
                 ('AH-01/036/8000', '01/036/8000', 'AH', 'Bedfordshire', 'HEYWOOD LTD', 'MK45 5WF',
                     'WOOD FARM', 'BEDFORD ROAD', 'CLOPHILL', 'BEDFORD', 'BEDFORDSHIRE', 'MK45 5WF',
                     'THE ESTATE OFFICE', 'HIGH STREET', 'AMPTHILL', '', NULL, 'MK45 2NA',
-                    'MK45 2NB'),
+                    'MK45 2NB', 'Office@WoodFarm.example', '', NULL, ' ''farm@woodfarm.example'' '),
                 ('AH-02/100/0001', '02/100/0001', 'AH', 'Bedfordshire', 'SMITH', 'MK45 5WG',
                     'T/A J SMITH & SONS', '', NULL, NULL, NULL, NULL,
                     NULL, NULL, NULL, NULL, NULL, NULL,
-                    NULL),
+                    NULL, NULL, NULL, NULL, NULL),
                 ('AH-03/003/0003', '03/003/0003', 'AH', 'Cumbria', 'DENT', 'LA10 5QJ',
                     '''HIGH LANING FARM''', '   ', NULL, NULL, NULL, '''LA10 5QJ''',
                     '''''', '   ', NULL, NULL, NULL, NULL,
-                    NULL),
+                    NULL, NULL, NULL, NULL, NULL),
                 ('SH-1234', '1234', 'SH', 'Cumbria', NULL, NULL,
                     'ABATTOIR', NULL, NULL, NULL, NULL, NULL,
                     NULL, NULL, NULL, NULL, NULL, NULL,
-                    NULL);
+                    NULL, NULL, NULL, NULL, NULL);
             """;
 
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);

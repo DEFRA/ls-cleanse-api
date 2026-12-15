@@ -149,6 +149,10 @@ internal sealed class ServiceSettingsRow
     public int Id { get; set; }
 
     public int MinimumIssueAgeDays { get; set; }
+
+    public bool Rule04IncludeSamKeepers { get; set; }
+
+    public bool Rule04IncludeCtsLocationEmail { get; set; }
 }
 
 /// <summary>One recorded reset. Survives the reset it records.</summary>
