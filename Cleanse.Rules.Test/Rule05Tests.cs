@@ -10,9 +10,9 @@ public class Rule05Tests
     private readonly Rule05NoTelephoneNumber _rule = new();
 
     /// <summary>In both systems, with no telephone number anywhere.</summary>
-    private static CtsSamRecord Unreachable() => Records.InBoth() with { CtsKeeperTelNumber = null };
+    private static CtsSamRecord Unreachable() => Records.InBoth() with { CtsKeeperTelNumber = null, SamPartyTelephones = [] };
 
-    private static SamPartyTelephone Number(string role, string number = "01234 567890") => new("C100", role, number);
+    private static SamPartyTelephone Number(string role, string number = "01234 567890") => new("C100", role, number, TelephoneKind.Landline);
 
     [Fact]
     public void Requires_the_holding_to_exist_in_sam()

@@ -165,14 +165,15 @@ public class KrdsSqliteDataSourceSyntheticTests
         Assert.Equal("07700 900003", both.CtsLocationMobileNumber);
         Assert.Null(both.CtsContactTelNumber);
 
-        // A telephone and a mobile per party and role, cleaned like every other value.
+        // Without PartyContact: the first telephone and mobile per party and role, with the type
+        // SAM files each under, cleaned like every other value.
         Assert.Equal(
             [
-                new SamPartyTelephone("C100", "holder", "01525 111111"),
-                new SamPartyTelephone("C100", "holder", "07700 900001"),
-                new SamPartyTelephone("C100", "owner", "01525 111111"),
-                new SamPartyTelephone("C100", "owner", "07700 900001"),
-                new SamPartyTelephone("C200", "keeper", "07700 900002")
+                new SamPartyTelephone("C100", "holder", "01525 111111", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "holder", "07700 900001", TelephoneKind.Mobile),
+                new SamPartyTelephone("C100", "owner", "01525 111111", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "owner", "07700 900001", TelephoneKind.Mobile),
+                new SamPartyTelephone("C200", "keeper", "07700 900002", TelephoneKind.Mobile)
             ],
             both.SamPartyTelephones);
 
@@ -181,7 +182,7 @@ public class KrdsSqliteDataSourceSyntheticTests
     }
 
     [Fact]
-    public async Task Reads_every_email_from_party_contact_when_the_snapshot_has_it()
+    public async Task Reads_every_email_and_number_from_party_contact_when_the_snapshot_has_it()
     {
         var path = Path.Combine(Path.GetTempPath(), $"cleanse-synthetic-{Guid.NewGuid():N}.sqlite");
         await CreateSnapshotAsync(path, withPartyContact: true);
@@ -205,6 +206,20 @@ public class KrdsSqliteDataSourceSyntheticTests
             ],
             records["01/036/8000"].SamPartyEmails);
         Assert.Empty(records["03/003/0003"].SamPartyEmails);
+
+        // Likewise C100's second telephone, which Party.Telephone does not have.
+        Assert.Equal(
+            [
+                new SamPartyTelephone("C100", "holder", "01525 111111", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "holder", "01525 222222", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "holder", "07700 900001", TelephoneKind.Mobile),
+                new SamPartyTelephone("C100", "owner", "01525 111111", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "owner", "01525 222222", TelephoneKind.Landline),
+                new SamPartyTelephone("C100", "owner", "07700 900001", TelephoneKind.Mobile),
+                new SamPartyTelephone("C200", "keeper", "07700 900002", TelephoneKind.Mobile)
+            ],
+            records["01/036/8000"].SamPartyTelephones);
+        Assert.Empty(records["03/003/0003"].SamPartyTelephones);
     }
 
     private static async Task CreateSnapshotAsync(string path, bool withPartyContact = false)
@@ -281,6 +296,9 @@ public class KrdsSqliteDataSourceSyntheticTests
                     ('p1', 'email', 'c100@woodfarm.example', 0),
                     ('p1', 'email', 'accounts@woodfarm.example', 1),
                     ('p1', 'telephone', '01525 111111', 0),
+                    ('p1', 'telephone', '01525 222222', 1),
+                    ('p1', 'mobile', '07700 900001', 0),
+                    ('p2', 'mobile', ' ''07700 900002'' ', 0),
                     ('p2', 'email', ' ''c200@example.test'' ', 0);
                 """;
         }

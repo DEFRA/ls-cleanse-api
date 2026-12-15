@@ -63,6 +63,38 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                            AND p.Email IS NOT NULL))
         """;
 
+    /// <summary>
+    /// Every telephone and mobile number of every party with a role on the holding, with the type
+    /// SAM files it under. The unary plus is there for the same reason as in the email query.
+    /// </summary>
+    private const string PartyContactTelephonesSql = """
+        (SELECT GROUP_CONCAT(phone, char(30))
+                  FROM (SELECT DISTINCT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                                        || pc.Type || char(31) || pc.Value AS phone
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                          JOIN PartyContact pc ON pc.PartyId = p.Id AND +pc.Type IN ('telephone', 'mobile')
+                         WHERE pr.HoldingId = h.Id))
+        """;
+
+    /// <summary>The first number of each type per party, for snapshots that predate <c>PartyContact</c>.</summary>
+    private const string FirstTelephonesSql = """
+        (SELECT GROUP_CONCAT(phone, char(30))
+                  FROM (SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                               || 'telephone' || char(31) || p.Telephone AS phone
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Telephone IS NOT NULL
+                        UNION
+                        SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                               || 'mobile' || char(31) || p.Mobile
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Mobile IS NOT NULL))
+        """;
+
     private const string StreamSqlTemplate = $"""
         SELECT c.LocationNumber,
                c.Cph,
@@ -114,20 +146,7 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                c.CorrespondenceMobileNumber,
                c.ContactTelNumber,
                c.ContactMobileNumber,
-               (SELECT GROUP_CONCAT(phone, char(30))
-                  FROM (SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
-                               || p.Telephone AS phone
-                          FROM PartyRole pr
-                          JOIN Party p ON p.Id = pr.PartyId
-                         WHERE pr.HoldingId = h.Id
-                           AND p.Telephone IS NOT NULL
-                        UNION
-                        SELECT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
-                               || p.Mobile
-                          FROM PartyRole pr
-                          JOIN Party p ON p.Id = pr.PartyId
-                         WHERE pr.HoldingId = h.Id
-                           AND p.Mobile IS NOT NULL))
+               /*sam-telephones*/
           FROM CtsOpenLocation c
           LEFT JOIN Holding h ON h.Cph = c.Cph
          WHERE c.Cph GLOB '{CphPattern}'
@@ -234,10 +253,11 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     }
 
     /// <summary>
-    /// The primary query, reading every SAM email from <c>PartyContact</c> where the snapshot has
-    /// it. Snapshots from before Data Bridge 0.502.0 do not, and fall back to <c>Party.Email</c>,
-    /// the first of each party's emails: enough for rules 4 and 12, which ask whether a party has
-    /// an email, but rule 6 then sees only one of a party's emails and overstates.
+    /// The primary query, reading every SAM email and telephone number from <c>PartyContact</c>
+    /// where the snapshot has it. Snapshots from before Data Bridge 0.502.0 do not, and fall back to
+    /// <c>Party.Email</c>, <c>Party.Telephone</c> and <c>Party.Mobile</c>, the first of each party's
+    /// values: enough for rules 4, 5 and 12, which ask whether a party has one, but rules 6 and 9
+    /// then see only one of a party's values and overstate.
     /// </summary>
     private async Task<string> StreamSqlAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
@@ -248,11 +268,13 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
         if (!hasPartyContact)
         {
             _logger.LogWarning(
-                "KRDS snapshot {Snapshot} has no PartyContact table, so only the first email of each SAM party is read. Rule 6 will flag CPHs whose CTS email is a party's second email.",
+                "KRDS snapshot {Snapshot} has no PartyContact table, so only the first email, telephone and mobile of each SAM party are read. Rules 6 and 9 will flag CPHs whose CTS value is a party's second.",
                 _snapshot.Description);
         }
 
-        return StreamSqlTemplate.Replace("/*sam-emails*/", hasPartyContact ? PartyContactEmailsSql : FirstEmailSql, StringComparison.Ordinal);
+        return StreamSqlTemplate
+            .Replace("/*sam-emails*/", hasPartyContact ? PartyContactEmailsSql : FirstEmailSql, StringComparison.Ordinal)
+            .Replace("/*sam-telephones*/", hasPartyContact ? PartyContactTelephonesSql : FirstTelephonesSql, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -313,45 +335,74 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     /// it has a <c>PartyContact</c> email, so rule 4's answer is the same either way.
     /// </remarks>
     private static IReadOnlyList<SamPartyEmail> PartyEmails(string? packed) =>
-        [.. PartyValues(packed).Select(value => new SamPartyEmail(value.PartyId, value.Role, value.Value))];
+        [.. Entries(packed, 3)
+            .Select(fields => new SamPartyEmail(fields[0], fields[1], fields[2]))
+            .Distinct()
+            .OrderBy(email => email.SourcePartyId, StringComparer.Ordinal)
+            .ThenBy(email => email.Role, StringComparer.Ordinal)
+            .ThenBy(email => email.Email, StringComparer.Ordinal)];
 
     /// <summary>
-    /// Unpacks the telephone column the same way. <c>Party.Telephone</c> and <c>Party.Mobile</c>
-    /// stand in for <c>PartyContact</c>: rule 5 only asks whether a party has a number, they are set
-    /// exactly when it does, and they are in every snapshot.
+    /// Unpacks the telephone column the same way, with the type SAM files each number under. A
+    /// party has a <c>Party.Telephone</c> or <c>Party.Mobile</c> exactly when it has a
+    /// <c>PartyContact</c> number of that type, so rule 5's answer is the same on any snapshot.
     /// </summary>
     private static IReadOnlyList<SamPartyTelephone> PartyTelephones(string? packed) =>
-        [.. PartyValues(packed).Select(value => new SamPartyTelephone(value.PartyId, value.Role, value.Value))];
+        [.. Entries(packed, 4)
+            .Select(fields => KindOf(fields[2]) is { } kind ? new SamPartyTelephone(fields[0], fields[1], fields[3], kind) : null)
+            .OfType<SamPartyTelephone>()
+            .Distinct()
+            .OrderBy(telephone => telephone.SourcePartyId, StringComparer.Ordinal)
+            .ThenBy(telephone => telephone.Role, StringComparer.Ordinal)
+            .ThenBy(telephone => telephone.Kind)
+            .ThenBy(telephone => telephone.Number, StringComparer.Ordinal)];
 
-    /// <summary>Party, role and value per record separator; cleaned, distinct and in a stable order.</summary>
-    private static IEnumerable<(string PartyId, string Role, string Value)> PartyValues(string? packed)
+    private static TelephoneKind? KindOf(string type) => type switch
+    {
+        "telephone" => TelephoneKind.Landline,
+        "mobile" => TelephoneKind.Mobile,
+        _ => null
+    };
+
+    /// <summary>
+    /// The entries of a packed column, one per record separator, each with every field cleaned.
+    /// An entry with a missing or blank field is skipped.
+    /// </summary>
+    private static IEnumerable<string[]> Entries(string? packed, int fieldCount)
     {
         if (string.IsNullOrEmpty(packed))
         {
-            return [];
+            yield break;
         }
 
-        var values = new List<(string PartyId, string Role, string Value)>();
         foreach (var entry in packed.Split(PartySeparator, StringSplitOptions.RemoveEmptyEntries))
         {
             var fields = entry.Split(FieldSeparator);
-            if (fields.Length != 3
-                || Clean(fields[0]) is not { } partyId
-                || Clean(fields[1]) is not { } role
-                || Clean(fields[2]) is not { } value)
+            if (fields.Length != fieldCount)
             {
                 // Not something this adapter wrote; belt and braces against a schema change.
                 continue;
             }
 
-            values.Add((partyId, role, value));
-        }
+            var cleaned = new string[fieldCount];
+            var complete = true;
+            for (var i = 0; i < fieldCount && complete; i++)
+            {
+                if (Clean(fields[i]) is { } value)
+                {
+                    cleaned[i] = value;
+                }
+                else
+                {
+                    complete = false;
+                }
+            }
 
-        return values
-            .Distinct()
-            .OrderBy(value => value.PartyId, StringComparer.Ordinal)
-            .ThenBy(value => value.Role, StringComparer.Ordinal)
-            .ThenBy(value => value.Value, StringComparer.Ordinal);
+            if (complete)
+            {
+                yield return cleaned;
+            }
+        }
     }
 
     private static IReadOnlySet<string> SpeciesCodes(string? concatenated)

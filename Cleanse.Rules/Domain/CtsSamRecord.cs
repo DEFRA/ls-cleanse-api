@@ -116,15 +116,14 @@ public sealed record CtsSamRecord
     public IReadOnlyList<SamPartyAddress> SamPartyAddresses { get; init; } = [];
 
     /// <summary>
-    /// The email of every party involved with the holding that has one, one entry per party and
-    /// role. Empty when SAM holds no holding, or no email for any of its parties.
+    /// Every email of every party involved with the holding, one entry per party, role and email.
+    /// Empty when SAM holds no holding, or no email for any of its parties.
     /// </summary>
     public IReadOnlyList<SamPartyEmail> SamPartyEmails { get; init; } = [];
 
     /// <summary>
-    /// The telephone and mobile numbers of every party involved with the holding that has one, one
-    /// entry per party, role and number. Empty when SAM holds no holding, or no number for any of
-    /// its parties.
+    /// Every telephone and mobile number of every party involved with the holding, one entry per
+    /// party, role and number. Empty when SAM holds no holding, or no number for any of its parties.
     /// </summary>
     public IReadOnlyList<SamPartyTelephone> SamPartyTelephones { get; init; } = [];
 
