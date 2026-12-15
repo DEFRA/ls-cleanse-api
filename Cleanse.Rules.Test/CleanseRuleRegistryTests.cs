@@ -14,7 +14,7 @@ public class CleanseRuleRegistryTests
     {
         var registry = new CleanseRuleRegistry(CleanseRuleRegistry.CreateDefaultRules());
 
-        Assert.Equal(["2", "1", "3", "10", "4", "5"], registry.All.Select(r => r.Descriptor.RuleNumber));
+        Assert.Equal(["2", "1", "3", "10", "4", "5", "6", "12"], registry.All.Select(r => r.Descriptor.RuleNumber));
     }
 
     [Fact]
@@ -118,12 +118,32 @@ public class CleanseRuleRegistryTests
         {
             CtsLocationName = "MANOR FARM",
             SamPartyAddresses = [Records.Holder("C100", "LS1 1AA")],
-            CtsKeeperEmailAddress = null
+            CtsKeeperEmailAddress = null,
+            SamPartyEmails = []
         };
 
         Assert.Equal(["1", "3", "10", "4"], registry.Evaluate(Records.Context(record)).Select(f => f.Descriptor.RuleNumber));
-        Assert.Equal(["4"], registry.Evaluate(Records.Context(Records.InBoth() with { CtsKeeperEmailAddress = null }))
+        Assert.Equal(["4"], registry.Evaluate(Records.Context(Records.InBoth() with { CtsKeeperEmailAddress = null, SamPartyEmails = [] }))
             .Select(f => f.Descriptor.RuleNumber));
+    }
+
+    [Theory]
+    [InlineData(null, null, "4")]
+    [InlineData("office@woodfarm.example", null, "12")]
+    [InlineData("office@woodfarm.example", "farm@woodfarm.example", "6")]
+    [InlineData("office@woodfarm.example", "OFFICE@woodfarm.example", null)]
+    [InlineData(null, "farm@woodfarm.example", null)]
+    public void Rules_4_12_and_6_never_flag_the_same_cph(string? ctsEmail, string? samHolderEmail, string? expected)
+    {
+        var registry = new CleanseRuleRegistry(CleanseRuleRegistry.CreateDefaultRules());
+        var record = Records.InBoth() with
+        {
+            CtsKeeperEmailAddress = ctsEmail,
+            SamPartyEmails = samHolderEmail is null ? [] : [new SamPartyEmail("C100", SamPartyAddress.HolderRole, samHolderEmail)]
+        };
+
+        string[] want = expected is null ? [] : [expected];
+        Assert.Equal(want, registry.Evaluate(Records.Context(record)).Select(f => f.Descriptor.RuleNumber));
     }
 
     private sealed class OnHoldRule : ICleanseRule

@@ -9,8 +9,8 @@ internal static class Records
     /// <summary>
     /// A CTS location present in both systems, with a cattle unit in SAM. It has no CTS name line
     /// (rule 3's tests rely on that), the holder writes from the holding, at the postcode CTS has,
-    /// so it is clean for rule 10, and CTS has the keeper's email and telephone number, so it is
-    /// clean for rules 4 and 5 too.
+    /// so it is clean for rule 10, CTS has the keeper's email and telephone number, so it is clean
+    /// for rules 4 and 5, and the SAM holder has the same email, so it is clean for rules 6 and 12.
     /// </summary>
     public static CtsSamRecord InBoth(string cph = "01/036/8000", params string[] speciesCodes) => new()
     {
@@ -27,6 +27,7 @@ internal static class Records
         SamFeatureName = "Wood Farm",
         SamHoldingPostcode = "MK45 5WF",
         SamPartyAddresses = [Holder("C100", "MK45 5WF")],
+        SamPartyEmails = [new SamPartyEmail("C100", SamPartyAddress.HolderRole, "office@woodfarm.example")],
         SamSpeciesCodes = new HashSet<string>(
             speciesCodes.Length == 0 ? ["CTT"] : speciesCodes, StringComparer.OrdinalIgnoreCase)
     };

@@ -77,9 +77,17 @@ The service ships one rule group, `cts-sam`:
 | `10` | `10` `Inconsistent-correspondence-addresses-in-CTS-and-Sam` | No SAM CPH holder's correspondence postcode is the postcode CTS sends correspondence to.                               |
 | `4`  | `04` `No-email-address-in-CTS-or-Sam`                       | No CTS keeper, correspondence or contact party has an email, and no SAM holder or owner does.                          |
 | `5`  | `05` `No-telephone-number-in-CTS-or-Sam`                    | CTS has no telephone or mobile number for its keeper, location, correspondence or contact, and no SAM holder has one.  |
+| `6`  | `06` `Inconsistent-email-addresses-in-CTS-and-Sam`          | CTS and SAM holders both have emails, but some CTS keeper, correspondence or contact email is not among the holders'.  |
+| `12` | `12` `Email-address-in-CTS-missing-in-Sam`                  | CTS has a keeper, correspondence or contact email, and no SAM holder has any email.                                    |
 
 Each issue carries the rule number, error code and description, and the supporting CTS and SAM
 fields. Rule 4's and rule 5's issues carry only the SAM holding, never anyone's contact details.
+Rules 6 and 12 carry the emails they compared, because the emails are the discrepancy.
+
+Rules 6 and 12 compare emails ignoring letter case, and take each address in a field that holds
+several on its own. They read every SAM email from `PartyContact`. A snapshot from before Data
+Bridge 0.502.0 has no `PartyContact`, so only each party's first email (`Party.Email`) is read, the
+run logs a warning, and rule 6 overstates.
 
 Two admin settings widen what rule 4 counts as an email: `rule04IncludeSamKeepers` adds SAM
 keepers' emails, and `rule04IncludeCtsLocationEmail` adds the CTS location's own email. Both are

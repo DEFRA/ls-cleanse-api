@@ -3,6 +3,8 @@ using Cleanse.Rules.Abstractions;
 using Cleanse.Rules.Domain;
 using Cleanse.Rules.Krds.Snapshots;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Cleanse.Rules.Krds;
 
@@ -31,7 +33,37 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
         SELECT COUNT(*) FROM CtsOpenLocation WHERE Cph GLOB '{CphPattern}'
         """;
 
-    private const string StreamSql = $"""
+    private const string HasPartyContactSql = """
+        SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'PartyContact'
+        """;
+
+    /// <summary>
+    /// Every email of every party with a role on the holding. The unary plus keeps SQLite from
+    /// driving the subquery from the (Type, Value) index, which scans every email in SAM for each
+    /// CTS location; this way it looks the party's emails up by its key.
+    /// </summary>
+    private const string PartyContactEmailsSql = """
+        (SELECT GROUP_CONCAT(email, char(30))
+                  FROM (SELECT DISTINCT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                                        || pc.Value AS email
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                          JOIN PartyContact pc ON pc.PartyId = p.Id AND +pc.Type = 'email'
+                         WHERE pr.HoldingId = h.Id))
+        """;
+
+    /// <summary>The first email of each party, for snapshots that predate <c>PartyContact</c>.</summary>
+    private const string FirstEmailSql = """
+        (SELECT GROUP_CONCAT(email, char(30))
+                  FROM (SELECT DISTINCT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
+                                        || p.Email AS email
+                          FROM PartyRole pr
+                          JOIN Party p ON p.Id = pr.PartyId
+                         WHERE pr.HoldingId = h.Id
+                           AND p.Email IS NOT NULL))
+        """;
+
+    private const string StreamSqlTemplate = $"""
         SELECT c.LocationNumber,
                c.Cph,
                c.PremisesType,
@@ -73,13 +105,7 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
                c.CorrespondenceEmailAddress,
                c.ContactEmailAddress,
                c.LocationEmailAddress,
-               (SELECT GROUP_CONCAT(email, char(30))
-                  FROM (SELECT DISTINCT COALESCE(p.SourcePartyId, p.Id) || char(31) || pr.Role || char(31)
-                                        || p.Email AS email
-                          FROM PartyRole pr
-                          JOIN Party p ON p.Id = pr.PartyId
-                         WHERE pr.HoldingId = h.Id
-                           AND p.Email IS NOT NULL)),
+               /*sam-emails*/,
                c.KeeperTelNumber,
                c.KeeperMobileNumber,
                c.LocationTelNumber,
@@ -110,11 +136,13 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
 
     private readonly KrdsSnapshot _snapshot;
     private readonly string _connectionString;
+    private readonly ILogger _logger;
 
-    public KrdsSqliteDataSource(KrdsSnapshot snapshot)
+    public KrdsSqliteDataSource(KrdsSnapshot snapshot, ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         _snapshot = snapshot;
+        _logger = logger ?? NullLogger.Instance;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = snapshot.FilePath,
@@ -138,7 +166,7 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     {
         await using var connection = await OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = StreamSql;
+        command.CommandText = await StreamSqlAsync(connection, cancellationToken);
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
@@ -206,6 +234,28 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     }
 
     /// <summary>
+    /// The primary query, reading every SAM email from <c>PartyContact</c> where the snapshot has
+    /// it. Snapshots from before Data Bridge 0.502.0 do not, and fall back to <c>Party.Email</c>,
+    /// the first of each party's emails: enough for rules 4 and 12, which ask whether a party has
+    /// an email, but rule 6 then sees only one of a party's emails and overstates.
+    /// </summary>
+    private async Task<string> StreamSqlAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = HasPartyContactSql;
+        var hasPartyContact = Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken) ?? 0) > 0;
+
+        if (!hasPartyContact)
+        {
+            _logger.LogWarning(
+                "KRDS snapshot {Snapshot} has no PartyContact table, so only the first email of each SAM party is read. Rule 6 will flag CPHs whose CTS email is a party's second email.",
+                _snapshot.Description);
+        }
+
+        return StreamSqlTemplate.Replace("/*sam-emails*/", hasPartyContact ? PartyContactEmailsSql : FirstEmailSql, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Trims, and strips the literal quote characters the upstream export wraps some values in.
     /// </summary>
     private static string? Text(SqliteDataReader reader, int ordinal) =>
@@ -254,22 +304,21 @@ internal sealed class KrdsSqliteDataSource : ICtsSamDataSource
     }
 
     /// <summary>
-    /// Unpacks the email column: one party and role per record separator. Sorted here for the same
-    /// reason as the party addresses.
+    /// Unpacks the email column: one party, role and address per record separator. Sorted here for
+    /// the same reason as the party addresses.
     /// </summary>
     /// <remarks>
-    /// The address is <c>Party.Email</c>, the first of the party's addresses, not every row of
-    /// <c>PartyContact</c>. Which addresses a party has does not matter to rule 4, only whether it
-    /// has one, and <c>Party.Email</c> is set exactly when it does. It is also in every snapshot,
-    /// whereas <c>PartyContact</c> only arrived with Data Bridge 0.502.0, so an older snapshot still
-    /// runs.
+    /// The addresses are every <c>PartyContact</c> email, or <c>Party.Email</c> on an older
+    /// snapshot (see <see cref="StreamSqlAsync"/>). A party has a <c>Party.Email</c> exactly when
+    /// it has a <c>PartyContact</c> email, so rule 4's answer is the same either way.
     /// </remarks>
     private static IReadOnlyList<SamPartyEmail> PartyEmails(string? packed) =>
         [.. PartyValues(packed).Select(value => new SamPartyEmail(value.PartyId, value.Role, value.Value))];
 
     /// <summary>
     /// Unpacks the telephone column the same way. <c>Party.Telephone</c> and <c>Party.Mobile</c>
-    /// stand in for <c>PartyContact</c> for the same reasons as <c>Party.Email</c>.
+    /// stand in for <c>PartyContact</c>: rule 5 only asks whether a party has a number, they are set
+    /// exactly when it does, and they are in every snapshot.
     /// </summary>
     private static IReadOnlyList<SamPartyTelephone> PartyTelephones(string? packed) =>
         [.. PartyValues(packed).Select(value => new SamPartyTelephone(value.PartyId, value.Role, value.Value))];

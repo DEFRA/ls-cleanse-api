@@ -23,7 +23,7 @@ public class RuleEngineEndpointTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var rules = (await response.ReadJsonAsync()).EnumerateArray().ToArray();
-        Assert.Equal(6, rules.Length);
+        Assert.Equal(8, rules.Length);
 
         Assert.Equal("2", rules[0].GetProperty("ruleNumber").GetString());
         Assert.Equal("02", rules[0].GetProperty("errorCode").GetString());
@@ -53,6 +53,11 @@ public class RuleEngineEndpointTests(ApiFactory factory) : IClassFixture<ApiFact
         Assert.Equal("05", rules[5].GetProperty("errorCode").GetString());
         Assert.Equal("No-telephone-number-in-CTS-or-Sam", rules[5].GetProperty("errorDescription").GetString());
         Assert.Equal("active", rules[5].GetProperty("status").GetString());
+
+        Assert.Equal("6", rules[6].GetProperty("ruleNumber").GetString());
+        Assert.Equal("Inconsistent-email-addresses-in-CTS-and-Sam", rules[6].GetProperty("errorDescription").GetString());
+        Assert.Equal("12", rules[7].GetProperty("ruleNumber").GetString());
+        Assert.Equal("Email-address-in-CTS-missing-in-Sam", rules[7].GetProperty("errorDescription").GetString());
     }
 
     [Fact]

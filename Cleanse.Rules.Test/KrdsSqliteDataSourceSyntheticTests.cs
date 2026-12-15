@@ -180,7 +180,34 @@ public class KrdsSqliteDataSourceSyntheticTests
         Assert.Empty(records["02/100/0001"].SamPartyTelephones);
     }
 
-    private static async Task CreateSnapshotAsync(string path)
+    [Fact]
+    public async Task Reads_every_email_from_party_contact_when_the_snapshot_has_it()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cleanse-synthetic-{Guid.NewGuid():N}.sqlite");
+        await CreateSnapshotAsync(path, withPartyContact: true);
+
+        await using var source = new KrdsSqliteDataSource(new KrdsSnapshot(path, ownsFile: true, "synthetic"));
+
+        var records = new Dictionary<string, CtsSamRecord>();
+        await foreach (var record in source.StreamRecordsAsync(TestContext.Current.CancellationToken))
+        {
+            records[record.Cph.Value] = record;
+        }
+
+        // Party.Email has only the first of C100's two emails; PartyContact has both.
+        Assert.Equal(
+            [
+                new SamPartyEmail("C100", "holder", "accounts@woodfarm.example"),
+                new SamPartyEmail("C100", "holder", "c100@woodfarm.example"),
+                new SamPartyEmail("C100", "owner", "accounts@woodfarm.example"),
+                new SamPartyEmail("C100", "owner", "c100@woodfarm.example"),
+                new SamPartyEmail("C200", "keeper", "c200@example.test")
+            ],
+            records["01/036/8000"].SamPartyEmails);
+        Assert.Empty(records["03/003/0003"].SamPartyEmails);
+    }
+
+    private static async Task CreateSnapshotAsync(string path, bool withPartyContact = false)
     {
         await using var connection = new SqliteConnection($"Data Source={path}");
         await connection.OpenAsync(TestContext.Current.CancellationToken);
@@ -244,6 +271,19 @@ public class KrdsSqliteDataSourceSyntheticTests
             UPDATE CtsOpenLocation SET KeeperTelNumber = '01525 716666', LocationMobileNumber = ' 07700 900003 ', ContactTelNumber = ''
                 WHERE Cph = '01/036/8000';
             """;
+
+        if (withPartyContact)
+        {
+            command.CommandText += """
+
+                CREATE TABLE PartyContact (PartyId TEXT, Type TEXT, Value TEXT, Ordinal INTEGER NOT NULL);
+                INSERT INTO PartyContact VALUES
+                    ('p1', 'email', 'c100@woodfarm.example', 0),
+                    ('p1', 'email', 'accounts@woodfarm.example', 1),
+                    ('p1', 'telephone', '01525 111111', 0),
+                    ('p2', 'email', ' ''c200@example.test'' ', 0);
+                """;
+        }
 
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         SqliteConnection.ClearPool(connection);

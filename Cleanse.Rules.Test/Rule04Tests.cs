@@ -11,7 +11,7 @@ public class Rule04Tests
     private readonly Rule04NoEmailAddress _rule = new();
 
     /// <summary>In both systems, with no email anywhere.</summary>
-    private static CtsSamRecord Unreachable() => Records.InBoth() with { CtsKeeperEmailAddress = null };
+    private static CtsSamRecord Unreachable() => Records.InBoth() with { CtsKeeperEmailAddress = null, SamPartyEmails = [] };
 
     private static SamPartyEmail Email(string role, string email = "keeper@example.test") => new("C100", role, email);
 
