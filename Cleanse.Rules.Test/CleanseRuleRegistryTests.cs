@@ -14,7 +14,7 @@ public class CleanseRuleRegistryTests
     {
         var registry = new CleanseRuleRegistry(CleanseRuleRegistry.CreateDefaultRules());
 
-        Assert.Equal(["2", "1", "3", "10", "4", "5", "6", "12", "9"], registry.All.Select(r => r.Descriptor.RuleNumber));
+        Assert.Equal(["2", "1", "3", "10", "4", "5", "6", "12", "9", "11"], registry.All.Select(r => r.Descriptor.RuleNumber));
     }
 
     [Fact]

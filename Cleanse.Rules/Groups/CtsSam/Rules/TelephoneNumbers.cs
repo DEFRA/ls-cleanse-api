@@ -4,18 +4,19 @@ using System.Text.RegularExpressions;
 namespace Cleanse.Rules.Groups.CtsSam.Rules;
 
 /// <summary>
-/// How rule 9 reads telephone numbers: the real UK numbers in a value, in national form, so that
-/// formatting never makes two numbers differ.
+/// How rules 9 and 11 read telephone numbers: the real UK numbers in a value, in national form, so
+/// that formatting never makes two numbers differ.
 /// </summary>
 /// <remarks>
 /// Spaces, brackets, dashes and words are ignored, and a digit in another script counts as the digit
-/// it is; <c>+44</c> and <c>0044</c> become <c>0</c>, and a
-/// leading <c>0</c> the source dropped is put back. A value can hold several numbers: digit groups are
-/// joined until they make a number, then the next number starts, so <c>01234 567890 07700 900000</c>
-/// is two numbers and <c>01234 567890 ext 23</c> is one. A real number has 10 or 11 digits, starts
-/// with <c>0</c> and then a digit other than <c>0</c>, and is not one digit repeated. Anything else,
-/// such as <c>NONE</c>, <c>0</c>, a number too short or one with a digit too many, is ignored, as the
-/// rule was agreed.
+/// it is; <c>+44</c> and <c>0044</c> become <c>0</c>. A value can hold several numbers: digit groups
+/// are joined until they make a number, then the next number starts, so <c>01234 567890 07700 900000</c>
+/// is two numbers and <c>01234 567890 ext 23</c> is one. A value that is one ten-digit number without
+/// its leading <c>0</c>, as a number stored as a number loses it, gets the <c>0</c> back; a ten-digit
+/// fragment of a longer value does not, so <c>01905 8207950795</c> holds no number. A real number has
+/// 10 or 11 digits, starts with <c>0</c> and then a digit other than <c>0</c>, and is not one digit
+/// repeated. Anything else, such as <c>NONE</c>, <c>0</c>, a number too short or one with a digit too
+/// many, is ignored, as the rules were agreed.
 /// </remarks>
 public static partial class TelephoneNumbers
 {
@@ -30,9 +31,18 @@ public static partial class TelephoneNumbers
             return [];
         }
 
+        var groups = DigitGroup().Matches(AsciiDigits(value)).Select(match => match.Value).ToList();
+
+        var whole = string.Concat(groups);
+        if (whole.Length == 10 && whole[0] != '0')
+        {
+            var restored = "0" + whole;
+            return IsNumber(restored) ? [restored] : [];
+        }
+
         var found = new List<string>();
         var run = new StringBuilder();
-        foreach (Match group in DigitGroup().Matches(AsciiDigits(value)))
+        foreach (var group in groups)
         {
             if (run.Length > 0)
             {
@@ -48,7 +58,7 @@ public static partial class TelephoneNumbers
                 }
             }
 
-            run.Append(group.Value);
+            run.Append(group);
         }
 
         if (run.Length > 0 && Normalise(run.ToString()) is var last && IsNumber(last))
@@ -59,7 +69,7 @@ public static partial class TelephoneNumbers
         return [.. found.Distinct(StringComparer.Ordinal)];
     }
 
-    /// <summary>UK national form: <c>+44</c> and <c>0044</c> become <c>0</c>, and a dropped leading <c>0</c> is put back.</summary>
+    /// <summary>UK national form: <c>+44</c> and <c>0044</c> become <c>0</c>.</summary>
     internal static string Normalise(string digits)
     {
         if (digits.StartsWith("0044", StringComparison.Ordinal))
@@ -77,7 +87,7 @@ public static partial class TelephoneNumbers
             return "0" + digits[2..];
         }
 
-        return digits.Length == 10 && digits[0] != '0' ? "0" + digits : digits;
+        return digits;
     }
 
     internal static bool IsNumber(string digits) =>
