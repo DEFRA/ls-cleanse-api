@@ -88,8 +88,9 @@ Rules 6, 9, 11 and 12 carry the emails or numbers they compared, because those a
 
 Rules 6 and 12 compare emails ignoring letter case, and take each address in a field that holds
 several on its own. Rules 9 and 11 read numbers in national form, ignoring formatting, and ignore
-values that are not real UK numbers; the field a number is filed in decides whether it is a
-landline or a mobile. Per type, rule 11 flags a type the SAM holders lack entirely and rule 9 one
+values that are not real UK numbers. A `07` number is a mobile and a `01`, `02` or `03` number a
+landline, wherever either system files it; any other number takes the type of the field it is in.
+Per type, rule 11 flags a type the SAM holders lack entirely and rule 9 one
 they hold different numbers of, so no type is flagged by both. These rules read every SAM email
 and number from `PartyContact`. A snapshot from before Data Bridge 0.502.0 has no `PartyContact`,
 so only each party's first email, telephone and mobile are read, the run logs a warning, and rules

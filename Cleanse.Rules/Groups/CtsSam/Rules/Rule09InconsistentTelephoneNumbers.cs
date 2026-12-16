@@ -12,9 +12,9 @@ namespace Cleanse.Rules.Groups.CtsSam.Rules;
 /// <para>
 /// CTS's numbers are the telephone and mobile fields of the keeper, location, correspondence and
 /// contact blocks CtsOpenLocation shows; SAM's are every number of every party that holds the CPH
-/// (<c>holder</c>). The field a number is filed in decides its type, as the rule was agreed: a
-/// number in a CTS telephone field is a landline even when it looks like a mobile, so it is not
-/// found if SAM files it as a mobile.
+/// (<c>holder</c>). A number's type is what it looks like where that shows, otherwise the field it
+/// is filed in (<see cref="TelephoneComparison.KindOf"/>): a <c>07</c> number in a CTS telephone
+/// field is a mobile, and is found if SAM holds it, however SAM files it.
 /// </para>
 /// <para>
 /// Landlines are compared only when both systems have one, and mobiles likewise; then every CTS
@@ -35,7 +35,7 @@ public sealed class Rule09InconsistentTelephoneNumbers : ICleanseRule
         name: "Inconsistent telephone numbers in CTS and Sam",
         errorCode: "09",
         errorDescription: "Inconsistent-telephone-numbers-in-CTS-and-Sam",
-        summary: "CTS and SAM both hold landlines, or both hold mobiles, for the holding, but some CTS number of that type is not among the SAM holders' numbers of the same type. The field a number is filed in decides its type.");
+        summary: "CTS and SAM both hold landlines, or both hold mobiles, for the holding, but some CTS number of that type is not among the SAM holders' numbers of the same type. A 07 number is a mobile and a 01, 02 or 03 number a landline, wherever it is filed; any other number takes the type of its field.");
 
     public RuleDescriptor Descriptor => Rule;
 

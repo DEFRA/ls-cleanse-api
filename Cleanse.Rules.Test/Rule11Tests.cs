@@ -117,43 +117,56 @@ public class Rule11Tests
     }
 
     [Fact]
-    public void The_field_decides_the_type_and_the_issue_says_when_sam_holds_the_number_as_the_other_type()
+    public void A_mobile_cts_files_as_a_landline_is_not_missing_when_the_sam_holder_has_it()
     {
-        // A mobile filed in CTS as the keeper's landline; the SAM holder has it, but as a mobile.
         var record = Records.InBoth() with
         {
             CtsKeeperTelNumber = "07700 900000",
             SamPartyTelephones = [Mobile("07700 900000")]
         };
 
-        var finding = _rule.Evaluate(Records.Context(record));
-
-        Assert.NotNull(finding);
-        Assert.Equal("KeeperTelNumber: 07700900000", finding.Context["ctsMissingNumbers"]);
-        Assert.Equal("landline", finding.Context["samMissingTypes"]);
-        Assert.Equal("07700900000 (mobile)", finding.Context["samHoldsAsOtherType"]);
+        Assert.Empty(Missing(record));
+        Assert.Null(_rule.Evaluate(Records.Context(record)));
     }
 
     [Fact]
-    public void Notes_only_the_missing_numbers_sam_holds_and_under_which_type()
+    public void The_issue_says_when_sam_holds_a_number_that_does_not_show_its_type_as_the_other_type()
     {
-        // A landline number filed in CTS as the keeper's mobile, and a real mobile, with SAM holders
-        // holding only landlines: both are missing mobiles, but only the first is held, as a landline.
+        // An 08 number filed as the keeper's landline; the SAM holder has it, but filed as a mobile.
         var record = Records.InBoth() with
         {
-            CtsKeeperMobileNumber = "01525 716666",
-            CtsLocationMobileNumber = "07700 900111",
-            SamPartyTelephones = [Landline("01525 000000"), Landline("01525 716666")]
+            CtsKeeperTelNumber = "0845 600 0000",
+            SamPartyTelephones = [Mobile("0845 600 0000")]
         };
 
         var finding = _rule.Evaluate(Records.Context(record));
 
         Assert.NotNull(finding);
-        Assert.Equal("KeeperMobileNumber: 01525716666; LocationMobileNumber: 07700900111", finding.Context["ctsMissingNumbers"]);
+        Assert.Equal("KeeperTelNumber: 08456000000", finding.Context["ctsMissingNumbers"]);
+        Assert.Equal("landline", finding.Context["samMissingTypes"]);
+        Assert.Equal("08456000000 (mobile)", finding.Context["samHoldsAsOtherType"]);
+    }
+
+    [Fact]
+    public void Notes_only_the_missing_numbers_sam_holds_and_under_which_type()
+    {
+        // Two 08 numbers filed as mobiles, with SAM holders holding only landlines: both are missing
+        // mobiles, but only the first is held, as a landline.
+        var record = Records.InBoth() with
+        {
+            CtsKeeperMobileNumber = "0845 600 0000",
+            CtsLocationMobileNumber = "0800 123 4567",
+            SamPartyTelephones = [Landline("01525 000000"), Landline("0845 600 0000")]
+        };
+
+        var finding = _rule.Evaluate(Records.Context(record));
+
+        Assert.NotNull(finding);
+        Assert.Equal("KeeperMobileNumber: 08456000000; LocationMobileNumber: 08001234567", finding.Context["ctsMissingNumbers"]);
         Assert.Equal("mobile", finding.Context["samMissingTypes"]);
-        Assert.Equal("01525000000; 01525716666", finding.Context["samHolderLandlines"]);
+        Assert.Equal("01525000000; 08456000000", finding.Context["samHolderLandlines"]);
         Assert.False(finding.Context.ContainsKey("samHolderMobiles"));
-        Assert.Equal("01525716666 (landline)", finding.Context["samHoldsAsOtherType"]);
+        Assert.Equal("08456000000 (landline)", finding.Context["samHoldsAsOtherType"]);
     }
 
     [Fact]

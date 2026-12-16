@@ -18,10 +18,11 @@ namespace Cleanse.Rules.Groups.CtsSam.Rules;
 /// mobile. Owners' and keepers' numbers do not count, as the rule was agreed.
 /// </para>
 /// <para>
-/// The field a number is filed in decides its type here too: a mobile filed in a CTS landline field
-/// is a landline SAM lacks when the SAM holders have no landline, even where SAM holds that number as
-/// a mobile. The finding says so (<c>samHoldsAsOtherType</c>), because only fixing CTS's filing can
-/// clear it.
+/// A number's type is what it looks like where that shows, otherwise the field it is filed in
+/// (<see cref="TelephoneComparison.KindOf"/>), so a mobile CTS files as a landline is still a mobile.
+/// Only a number that doesn't show its type, such as an <c>08</c> one, can be missing under the type
+/// its CTS field gives it while SAM holds it under the other. The finding says so
+/// (<c>samHoldsAsOtherType</c>), because only fixing one system's filing can clear it.
 /// </para>
 /// <para>
 /// Like rule 9, the finding carries the numbers.
@@ -35,7 +36,7 @@ public sealed class Rule11TelephoneNumberMissingInSam : ICleanseRule
         name: "Telephone number in CTS, missing in Sam",
         errorCode: "11",
         errorDescription: "Telephone-number-in-CTS-missing-in-Sam",
-        summary: "CTS holds a landline, or a mobile, for the holding, but no SAM holder has any number of that type. The field a number is filed in decides its type.");
+        summary: "CTS holds a landline, or a mobile, for the holding, but no SAM holder has any number of that type. A 07 number is a mobile and a 01, 02 or 03 number a landline, wherever it is filed; any other number takes the type of its field.");
 
     public RuleDescriptor Descriptor => Rule;
 

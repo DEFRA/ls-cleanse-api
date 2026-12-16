@@ -3,20 +3,39 @@ using Cleanse.Rules.Domain;
 namespace Cleanse.Rules.Groups.CtsSam.Rules;
 
 /// <summary>
-/// A CTS telephone number in national form, with the CtsOpenLocation field it is in and the type
-/// that field files it as.
+/// A CTS telephone number in national form, with the CtsOpenLocation field it is in and the type it
+/// is compared as (<see cref="TelephoneComparison.KindOf"/>).
 /// </summary>
 public sealed record CtsTelephoneNumber(string Field, TelephoneKind Kind, string Number);
 
 /// <summary>
 /// The numbers rules 9 and 11 compare, gathered in one place so that the two rules cannot read them
-/// differently: CTS's eight telephone and mobile fields, typed by field, and every number of every
-/// SAM holder, typed as SAM files it. Per type, rule 11 flags a type the SAM holders lack entirely
-/// and rule 9 numbers they hold differently, so no type is flagged by both.
+/// differently: CTS's eight telephone and mobile fields, and every number of every SAM holder, each
+/// typed by <see cref="KindOf"/>. Per type, rule 11 flags a type the SAM holders lack entirely and
+/// rule 9 numbers they hold differently, so no type is flagged by both.
 /// </summary>
 internal static class TelephoneComparison
 {
     public static readonly TelephoneKind[] Kinds = [TelephoneKind.Landline, TelephoneKind.Mobile];
+
+    /// <summary>
+    /// A number's type, as the rules compare it: a <c>07</c> number is a mobile and a <c>01</c>,
+    /// <c>02</c> or <c>03</c> number a landline, wherever it is filed; any other number, such as an
+    /// <c>08</c> one, takes the type it is filed as. CTS files thousands of mobiles in its telephone
+    /// fields, while SAM files almost every number by what it looks like.
+    /// </summary>
+    public static TelephoneKind KindOf(string number, TelephoneKind filedAs)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        return number.Length < 2 || number[0] != '0'
+            ? filedAs
+            : number[1] switch
+            {
+                '7' => TelephoneKind.Mobile,
+                '1' or '2' or '3' => TelephoneKind.Landline,
+                _ => filedAs
+            };
+    }
 
     public static IEnumerable<(string Field, string? Value, TelephoneKind Kind)> CtsFields(CtsSamRecord record)
     {
@@ -34,10 +53,11 @@ internal static class TelephoneComparison
     public static Dictionary<TelephoneKind, List<CtsTelephoneNumber>> CtsNumbers(CtsSamRecord record)
     {
         var numbers = Kinds.ToDictionary(kind => kind, _ => new List<CtsTelephoneNumber>());
-        foreach (var (field, value, kind) in CtsFields(record))
+        foreach (var (field, value, filedAs) in CtsFields(record))
         {
             foreach (var number in TelephoneNumbers.In(value))
             {
+                var kind = KindOf(number, filedAs);
                 if (!numbers[kind].Exists(known => known.Number == number))
                 {
                     numbers[kind].Add(new CtsTelephoneNumber(field, kind, number));
@@ -56,7 +76,10 @@ internal static class TelephoneComparison
         {
             if (string.Equals(telephone.Role, SamPartyAddress.HolderRole, StringComparison.OrdinalIgnoreCase))
             {
-                numbers[telephone.Kind].UnionWith(TelephoneNumbers.In(telephone.Number));
+                foreach (var number in TelephoneNumbers.In(telephone.Number))
+                {
+                    numbers[KindOf(number, telephone.Kind)].Add(number);
+                }
             }
         }
 

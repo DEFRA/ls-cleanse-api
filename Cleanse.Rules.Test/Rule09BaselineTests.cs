@@ -10,7 +10,8 @@ namespace Cleanse.Rules.Test;
 /// is not present, which includes every CI run. The expected figures are the design baseline, agreed
 /// with the preview in cleanse-analysis: a change here is a change to what was agreed, not a
 /// refactoring. They were rebaselined from 8,209 to 8,207 when the number reader stopped restoring a
-/// leading 0 to a fragment of a longer value, as agreed with rule 11.
+/// leading 0 to a fragment of a longer value, as agreed with rule 11, and from 8,207 to 7,627 when a
+/// number's look started deciding its type, as agreed with the SPOL alignment review.
 /// </summary>
 public class Rule09BaselineTests
 {
@@ -57,21 +58,21 @@ public class Rule09BaselineTests
         }
 
         Assert.Equal(40_568, pairs);
-        Assert.Equal(8_207, flagged);
-        Assert.Equal(4_488, landlineOnly);
-        Assert.Equal(2_819, mobileOnly);
+        Assert.Equal(7_627, flagged);
+        Assert.Equal(3_838, landlineOnly);
+        Assert.Equal(3_295, mobileOnly);
 
         // CPHs with an unmatched number credited to each field, as the issue's ctsUnmatchedNumbers shows.
         Assert.Equal(
             new Dictionary<string, int>(StringComparer.Ordinal)
             {
-                ["KeeperTelNumber"] = 4_148,
-                ["KeeperMobileNumber"] = 2_771,
-                ["CorrespondenceTelNumber"] = 615,
-                ["CorrespondenceMobileNumber"] = 596,
-                ["LocationMobileNumber"] = 474,
-                ["ContactTelNumber"] = 474,
-                ["LocationTelNumber"] = 451,
+                ["KeeperTelNumber"] = 3_573,
+                ["KeeperMobileNumber"] = 2_674,
+                ["CorrespondenceMobileNumber"] = 581,
+                ["CorrespondenceTelNumber"] = 531,
+                ["ContactTelNumber"] = 463,
+                ["LocationMobileNumber"] = 425,
+                ["LocationTelNumber"] = 368,
                 ["ContactMobileNumber"] = 69
             },
             byField);

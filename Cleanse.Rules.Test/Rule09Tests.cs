@@ -89,10 +89,10 @@ public class Rule09Tests
 
         Assert.Equal([$"{field}: {number}"], Unmatched(record));
 
-        // Held by a SAM holder under the other type, it is still not found; under its own type, it is.
+        // A number that shows its type is found however the SAM holder files it.
         var otherType = isMobile ? Landline(written, party: "C200") : Mobile(written, party: "C200");
         var sameType = isMobile ? Mobile(written, party: "C200") : Landline(written, party: "C200");
-        Assert.Equal([$"{field}: {number}"], Unmatched(record with { SamPartyTelephones = [.. record.SamPartyTelephones, otherType] }));
+        Assert.Empty(Unmatched(record with { SamPartyTelephones = [.. record.SamPartyTelephones, otherType] }));
         Assert.Empty(Unmatched(record with { SamPartyTelephones = [.. record.SamPartyTelephones, sameType] }));
     }
 
@@ -109,16 +109,40 @@ public class Rule09Tests
     }
 
     [Fact]
-    public void The_field_decides_the_type()
+    public void A_number_that_shows_its_type_is_compared_as_that_type_wherever_cts_files_it()
     {
-        // A mobile number filed in CTS as the keeper's landline is not found among SAM's mobiles.
-        var record = Records.InBoth() with
+        // A mobile filed as the keeper's landline is a mobile, and the SAM holder has it.
+        Assert.Empty(Unmatched(Records.InBoth() with
         {
             CtsKeeperTelNumber = "07700 900000",
             SamPartyTelephones = [Landline("01525 000000"), Mobile("07700 900000")]
+        }));
+
+        // A landline filed as the keeper's mobile is a landline, compared with the SAM holders' landlines.
+        Assert.Equal(
+            ["KeeperMobileNumber: 01525716666"],
+            Unmatched(Records.InBoth() with
+            {
+                CtsKeeperMobileNumber = "01525 716666",
+                SamPartyTelephones = [Landline("01525 000000"), Mobile("07700 900111")]
+            }));
+    }
+
+    [Fact]
+    public void A_number_that_does_not_show_its_type_takes_its_field()
+    {
+        // An 08 number filed as the keeper's mobile is a mobile, so a SAM landline of it is not found.
+        var record = Records.InBoth() with
+        {
+            CtsKeeperMobileNumber = "0845 600 0000",
+            SamPartyTelephones = [Landline("01525 000000"), Landline("0845 600 0000"), Mobile("07700 900111")]
         };
 
-        Assert.Equal(["KeeperTelNumber: 07700900000"], Unmatched(record));
+        Assert.Equal(["KeeperMobileNumber: 08456000000"], Unmatched(record));
+        Assert.Empty(Unmatched(record with
+        {
+            SamPartyTelephones = [Landline("01525 000000"), Mobile("0845 600 0000")]
+        }));
     }
 
     [Fact]

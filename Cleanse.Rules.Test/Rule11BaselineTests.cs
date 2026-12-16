@@ -10,7 +10,9 @@ namespace Cleanse.Rules.Test;
 /// Reconciles rule 11 against the snapshot its definition was agreed on. Skipped where the snapshot
 /// is not present, which includes every CI run. The expected figures are the design baseline, agreed
 /// with the preview in cleanse-analysis: a change here is a change to what was agreed, not a
-/// refactoring.
+/// refactoring. They were rebaselined from 4,503 to 2,081 when a number's look started deciding its
+/// type, as agreed with the SPOL alignment review: since then no CPH in this snapshot is flagged only
+/// because SAM files a missing number under the other type.
 /// </summary>
 public class Rule11BaselineTests
 {
@@ -75,17 +77,17 @@ public class Rule11BaselineTests
         }
 
         Assert.Equal(40_568, pairs);
-        Assert.Equal(4_503, flagged);
-        Assert.Equal(710, alsoRule09);
-        Assert.Equal(2_053, heldAsOtherType);
-        Assert.Equal(1_976, heldAsMobile);
-        Assert.Equal(88, heldAsLandline);
+        Assert.Equal(2_081, flagged);
+        Assert.Equal(324, alsoRule09);
+        Assert.Equal(0, heldAsOtherType);
+        Assert.Equal(0, heldAsMobile);
+        Assert.Equal(0, heldAsLandline);
         Assert.Equal(
             new Dictionary<string, int>(StringComparer.Ordinal)
             {
-                [$"{TelephoneKind.Landline}"] = 3_598,
-                [$"{TelephoneKind.Mobile}"] = 877,
-                [$"{TelephoneKind.Landline}, {TelephoneKind.Mobile}"] = 28
+                [$"{TelephoneKind.Landline}"] = 1_328,
+                [$"{TelephoneKind.Mobile}"] = 729,
+                [$"{TelephoneKind.Landline}, {TelephoneKind.Mobile}"] = 24
             },
             byTypes);
 
@@ -93,14 +95,14 @@ public class Rule11BaselineTests
         Assert.Equal(
             new Dictionary<string, int>(StringComparer.Ordinal)
             {
-                ["KeeperTelNumber"] = 3_429,
-                ["KeeperMobileNumber"] = 776,
-                ["CorrespondenceTelNumber"] = 207,
-                ["LocationTelNumber"] = 153,
-                ["LocationMobileNumber"] = 133,
-                ["ContactTelNumber"] = 56,
-                ["CorrespondenceMobileNumber"] = 47,
-                ["ContactMobileNumber"] = 11
+                ["KeeperTelNumber"] = 1_330,
+                ["KeeperMobileNumber"] = 574,
+                ["LocationMobileNumber"] = 116,
+                ["CorrespondenceTelNumber"] = 107,
+                ["LocationTelNumber"] = 83,
+                ["ContactTelNumber"] = 53,
+                ["CorrespondenceMobileNumber"] = 44,
+                ["ContactMobileNumber"] = 9
             },
             byField);
     }
