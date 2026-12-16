@@ -71,28 +71,28 @@ public sealed class SettingsEndpointTests(ApiFactory factory) : IClassFixture<Ap
     }
 
     [Fact]
-    public async Task Rule_4s_switches_are_off_until_turned_on_and_one_left_out_keeps_its_value()
+    public async Task The_email_switches_start_keepers_off_and_the_location_email_on_and_one_left_out_keeps_its_value()
     {
         using var host = factory.WithWebHostBuilder(_ => { });
         using var client = Authenticated(host);
 
         var initial = await (await client.GetAsync("/v1/settings")).ReadJsonAsync();
         Assert.False(initial.GetProperty("rule04IncludeSamKeepers").GetBoolean());
-        Assert.False(initial.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
+        Assert.True(initial.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
 
-        var turnedOn = await client.PutJsonAsync("/v1/settings", new
+        var changed = await client.PutJsonAsync("/v1/settings", new
         {
             minimumIssueAgeDays = 14,
             rule04IncludeSamKeepers = true,
-            rule04IncludeCtsLocationEmail = true
+            rule04IncludeCtsLocationEmail = false
         });
-        Assert.Equal(HttpStatusCode.OK, turnedOn.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
         await client.PutJsonAsync("/v1/settings", new { minimumIssueAgeDays = 14, rule04IncludeSamKeepers = false });
 
         var settings = await (await client.GetAsync("/v1/settings")).ReadJsonAsync();
         Assert.False(settings.GetProperty("rule04IncludeSamKeepers").GetBoolean());
-        Assert.True(settings.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
+        Assert.False(settings.GetProperty("rule04IncludeCtsLocationEmail").GetBoolean());
     }
 
     [Fact]

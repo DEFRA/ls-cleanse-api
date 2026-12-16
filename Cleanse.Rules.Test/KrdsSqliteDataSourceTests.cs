@@ -107,6 +107,8 @@ public class KrdsSqliteDataSourceTests
         Assert.Null(problem);
 
         var provider = services.BuildServiceProvider();
-        return new KrdsCtsSamDataSourceFactory(provider.GetRequiredService<IKrdsSnapshotSource>());
+        return new KrdsCtsSamDataSourceFactory(
+            provider.GetRequiredService<IKrdsSnapshotSource>(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<KrdsCtsSamDataSourceFactory>.Instance);
     }
 }

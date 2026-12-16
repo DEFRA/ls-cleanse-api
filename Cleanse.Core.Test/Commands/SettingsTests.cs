@@ -84,14 +84,14 @@ public class SettingsTests
     }
 
     [Fact]
-    public async Task Rule_4s_switches_are_off_until_an_admin_turns_them_on()
+    public async Task Sam_keepers_are_off_and_the_location_email_on_until_an_admin_changes_them()
     {
         using var harness = new CleanseHarness();
 
         var settings = await harness.QueryAsync(new GetSettingsQuery());
 
         Assert.False(settings.Rule04IncludeSamKeepers);
-        Assert.False(settings.Rule04IncludeCtsLocationEmail);
+        Assert.True(settings.Rule04IncludeCtsLocationEmail);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public class SettingsTests
         var updated = await harness.SendAsync(new UpdateSettingsCommand(14, TestData.Alice, Rule04IncludeSamKeepers: true));
 
         Assert.True(updated.Rule04IncludeSamKeepers);
-        Assert.False(updated.Rule04IncludeCtsLocationEmail);
+        Assert.True(updated.Rule04IncludeCtsLocationEmail);
         Assert.True((await harness.QueryAsync(new GetSettingsQuery())).Rule04IncludeSamKeepers);
         var entry = Assert.Single(await AuditAsync(harness, ServiceSettings.Rule04IncludeSamKeepersName));
         Assert.Equal(AuditEventKind.SettingChanged, entry.Kind);
@@ -116,12 +116,12 @@ public class SettingsTests
     public async Task A_switch_left_out_keeps_its_value()
     {
         using var harness = new CleanseHarness();
-        await harness.SendAsync(new UpdateSettingsCommand(14, TestData.Alice, Rule04IncludeCtsLocationEmail: true));
+        await harness.SendAsync(new UpdateSettingsCommand(14, TestData.Alice, Rule04IncludeCtsLocationEmail: false));
 
         var updated = await harness.SendAsync(new UpdateSettingsCommand(7, TestData.Alice));
 
         Assert.Equal(7, updated.MinimumIssueAgeDays);
-        Assert.True(updated.Rule04IncludeCtsLocationEmail);
+        Assert.False(updated.Rule04IncludeCtsLocationEmail);
         Assert.Single(await AuditAsync(harness, ServiceSettings.Rule04IncludeCtsLocationEmailName));
         Assert.Single(await AuditAsync(harness));
     }

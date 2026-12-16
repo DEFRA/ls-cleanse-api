@@ -146,4 +146,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0015-location-email-on-by-default" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>The CTS location email setting now serves rules 4, 6 and 12 and is on unless an admin turns it off: the default becomes true, and a saved value is switched on.</comment>
+        <sqlFile path="sql/0015_location_email_on_by_default.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

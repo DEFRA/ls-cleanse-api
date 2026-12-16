@@ -1145,7 +1145,7 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                     b.Property<bool>("Rule04IncludeCtsLocationEmail")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
-                        .HasDefaultValue(false)
+                        .HasDefaultValue(true)
                         .HasColumnName("rule04_include_cts_location_email");
 
                     b.Property<bool>("Rule04IncludeSamKeepers")

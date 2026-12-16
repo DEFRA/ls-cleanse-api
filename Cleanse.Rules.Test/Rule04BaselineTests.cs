@@ -26,8 +26,8 @@ public class Rule04BaselineTests
         {
             CtsSamRuleSettings.Default,
             new CtsSamRuleSettings(Rule04IncludeSamKeepers: true),
-            new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: true),
-            new CtsSamRuleSettings(Rule04IncludeSamKeepers: true, Rule04IncludeCtsLocationEmail: true)
+            new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: false),
+            new CtsSamRuleSettings(Rule04IncludeSamKeepers: true, Rule04IncludeCtsLocationEmail: false)
         };
         var flagged = new int[settings.Length];
         var pairs = 0;
@@ -52,6 +52,6 @@ public class Rule04BaselineTests
         }
 
         Assert.Equal(40_568, pairs);
-        Assert.Equal([1_299, 1_269, 1_279, 1_250], flagged);
+        Assert.Equal([1_279, 1_250, 1_299, 1_269], flagged);
     }
 }

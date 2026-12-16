@@ -23,7 +23,7 @@ public static class SettingsEndpoints
             .WithSummary("The service-wide settings.")
             .WithDescription(
                 $"minimumIssueAgeDays is how many days old an issue must be before a search with applyMinimumAge=true lists it. It is {ServiceSettings.DefaultMinimumIssueAgeDays} until an admin changes it, and 0 lists every issue. " +
-                "rule04IncludeSamKeepers and rule04IncludeCtsLocationEmail widen what rule 4 counts as an email for a holding: SAM keepers' emails, and the CTS location's own email. Both are false until an admin turns them on, and the next run applies them.")
+                "rule04IncludeSamKeepers adds SAM keepers' emails to what rule 4 counts for a holding; it is false until an admin turns it on. rule04IncludeCtsLocationEmail decides whether rules 4, 6 and 12 count the CTS location's own email; it is true until an admin turns it off. The next run applies a change.")
             .Produces<SettingsDto>();
 
         group.MapPut(string.Empty, Update)

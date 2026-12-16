@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS service_settings (
     id                                  INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
     minimum_issue_age_days              INTEGER NOT NULL CHECK (minimum_issue_age_days >= 0),
     rule04_include_sam_keepers          INTEGER NOT NULL DEFAULT 0,
-    rule04_include_cts_location_email   INTEGER NOT NULL DEFAULT 0
+    rule04_include_cts_location_email   INTEGER NOT NULL DEFAULT 1
 );
 
 -- A holding with something recorded against it, keyed like the issues' context.

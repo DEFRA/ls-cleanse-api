@@ -1,10 +1,13 @@
 using Cleanse.Rules.Abstractions;
 using Cleanse.Rules.Krds.Snapshots;
+using Microsoft.Extensions.Logging;
 
 namespace Cleanse.Rules.Krds;
 
 /// <summary>Acquires a snapshot and opens a reader over it, for the duration of one run.</summary>
-internal sealed class KrdsCtsSamDataSourceFactory(IKrdsSnapshotSource snapshots) : ICtsSamDataSourceFactory
+internal sealed class KrdsCtsSamDataSourceFactory(
+    IKrdsSnapshotSource snapshots,
+    ILogger<KrdsCtsSamDataSourceFactory> logger) : ICtsSamDataSourceFactory
 {
     public string Description => snapshots.Description;
 
@@ -14,7 +17,7 @@ internal sealed class KrdsCtsSamDataSourceFactory(IKrdsSnapshotSource snapshots)
 
         try
         {
-            return new KrdsSqliteDataSource(snapshot);
+            return new KrdsSqliteDataSource(snapshot, logger);
         }
         catch
         {

@@ -188,24 +188,55 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
     }
 
     /// <summary>
-    /// Brings an older service_settings table up to rule 4's switches, mirroring the Rule04Settings
-    /// migration. Both start off, which is what an existing row has always meant.
+    /// Brings an older service_settings table up to the email rules' switches, mirroring the
+    /// Rule04Settings and LocationEmailOnByDefault migrations: SAM keepers start off and the CTS
+    /// location email on.
     /// </summary>
     private static async Task UpgradeRule04SettingsAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
 
         var columns = await ColumnsAsync(connection, transaction, "service_settings", cancellationToken);
-        foreach (var name in new[] { "rule04_include_sam_keepers", "rule04_include_cts_location_email" })
+        foreach (var (name, defaultValue) in new[] { ("rule04_include_sam_keepers", 0), ("rule04_include_cts_location_email", 1) })
         {
             if (!columns.Contains(name))
             {
                 await ExecuteAsync(connection, transaction,
-                    $"ALTER TABLE service_settings ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0", cancellationToken);
+                    $"ALTER TABLE service_settings ADD COLUMN {name} INTEGER NOT NULL DEFAULT {defaultValue}", cancellationToken);
             }
         }
 
+        // A table made while the location email was rule 4's opt-in still has DEFAULT 0. SQLite
+        // cannot change a default in place, so the column is rebuilt, which switches a saved value
+        // on as the migration does. The new default marks it done, so a later "off" stands.
+        if (await DefaultOfAsync(connection, transaction, "service_settings", "rule04_include_cts_location_email", cancellationToken) == "0")
+        {
+            await ExecuteAsync(connection, transaction, """
+                ALTER TABLE service_settings RENAME COLUMN rule04_include_cts_location_email TO rule04_include_cts_location_email_old;
+                ALTER TABLE service_settings ADD COLUMN rule04_include_cts_location_email INTEGER NOT NULL DEFAULT 1;
+                ALTER TABLE service_settings DROP COLUMN rule04_include_cts_location_email_old;
+                """, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static async Task<string?> DefaultOfAsync(
+        SqliteConnection connection, SqliteTransaction? transaction, string table, string column, CancellationToken cancellationToken)
+    {
+        await using var inspect = connection.CreateCommand();
+        inspect.Transaction = transaction;
+        inspect.CommandText = $"PRAGMA table_info({table})";
+        await using var reader = await inspect.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            if (reader.GetString(1) == column)
+            {
+                return reader.IsDBNull(4) ? null : reader.GetString(4);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -10,12 +10,12 @@ namespace Cleanse.Rules.Groups.CtsSam.Rules;
 /// Subordinate to rule 2 like rules 1, 3 and 10: it requires the CPH to exist on both sides.
 /// <para>
 /// CTS's emails are those of the keeper, correspondence and contact parties CtsOpenLocation
-/// shows. SAM's are every address of every party that holds the CPH (<c>holder</c>) or owns a herd
-/// on it (<c>owner</c>). Two admin settings widen that, both off until an admin turns them on:
-/// <see cref="CtsSamRuleSettings.Rule04IncludeSamKeepers"/> counts SAM keepers too, and
-/// <see cref="CtsSamRuleSettings.Rule04IncludeCtsLocationEmail"/> the CTS location's own email.
-/// Turning either on closes the issues it accounts for on the next run, and turning it off again
-/// reopens them.
+/// shows, and the location's own. SAM's are every address of every party that holds the CPH
+/// (<c>holder</c>) or owns a herd on it (<c>owner</c>). Two admin settings change that:
+/// <see cref="CtsSamRuleSettings.Rule04IncludeSamKeepers"/>, off until an admin turns it on, counts
+/// SAM keepers too, and <see cref="CtsSamRuleSettings.Rule04IncludeCtsLocationEmail"/>, on until an
+/// admin turns it off, decides whether the location's email counts, for rules 6 and 12 as well.
+/// Counting more closes the issues it accounts for at the next run, and counting less reopens them.
 /// </para>
 /// <para>
 /// Any non-blank value counts: the rule asks whether an address is recorded, not whether it
@@ -35,7 +35,7 @@ public sealed class Rule04NoEmailAddress : ICleanseRule
         name: "No email address in CTS or Sam",
         errorCode: "04",
         errorDescription: "No-email-address-in-CTS-or-Sam",
-        summary: "Neither CTS nor SAM holds an email address for the holding: CTS has none for its keeper, correspondence or contact party, and SAM has none for a holder or owner. Admin settings can also count SAM keepers and the CTS location's own email.");
+        summary: "Neither CTS nor SAM holds an email address for the holding: CTS has none for its keeper, correspondence or contact party or for the location itself, and SAM has none for a holder or owner. Admin settings can also count SAM keepers, and can stop the location's email counting.");
 
     public RuleDescriptor Descriptor => Rule;
 
