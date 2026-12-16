@@ -1,3 +1,4 @@
+using Cleanse.Rules.Groups.CtsSam;
 using Cleanse.Rules.Groups.CtsSam.Rules;
 using Cleanse.Rules.Krds;
 using Cleanse.Rules.Krds.Snapshots;
@@ -21,11 +22,12 @@ public class Rule06And12BaselineTests
     {
         Assert.SkipUnless(SnapshotAvailable, $"No KRDS snapshot at {SnapshotPath}.");
 
+        var settings = new[] { CtsSamRuleSettings.Default, new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: false) };
+        var rule06 = new int[settings.Length];
+        var someInSam = new int[settings.Length];
+        var rule12 = new int[settings.Length];
+        var both = new int[settings.Length];
         var pairs = 0;
-        var rule06 = 0;
-        var someMatch = 0;
-        var rule12 = 0;
-        var both = 0;
 
         await using var source = new KrdsSqliteDataSource(new KrdsSnapshot(SnapshotPath, ownsFile: false, "baseline"));
 
@@ -37,26 +39,29 @@ public class Rule06And12BaselineTests
             }
 
             pairs++;
-            var unmatched = Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record);
-            var missing = Rule12EmailAddressMissingInSam.IsMissingInSam(record);
-
-            if (unmatched.Count > 0)
+            for (var i = 0; i < settings.Length; i++)
             {
-                rule06++;
-                if (unmatched.Count < EmailAddresses.Cts(record).Count)
-                {
-                    someMatch++;
-                }
-            }
+                var unmatched = Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record, settings[i]);
+                var missing = Rule12EmailAddressMissingInSam.IsMissingInSam(record, settings[i]);
 
-            rule12 += missing ? 1 : 0;
-            both += unmatched.Count > 0 && missing ? 1 : 0;
+                if (unmatched.Count > 0)
+                {
+                    rule06[i]++;
+                    if (unmatched.Count < EmailAddresses.Cts(record, settings[i]).Count)
+                    {
+                        someInSam[i]++;
+                    }
+                }
+
+                rule12[i] += missing ? 1 : 0;
+                both[i] += unmatched.Count > 0 && missing ? 1 : 0;
+            }
         }
 
         Assert.Equal(40_568, pairs);
-        Assert.Equal(2_901, rule06);
-        Assert.Equal(629, someMatch);
-        Assert.Equal(191, rule12);
-        Assert.Equal(0, both);
+        Assert.Equal([2_743, 2_499], rule06);
+        Assert.Equal([248, 227], someInSam);
+        Assert.Equal([213, 191], rule12);
+        Assert.Equal([0, 0], both);
     }
 }

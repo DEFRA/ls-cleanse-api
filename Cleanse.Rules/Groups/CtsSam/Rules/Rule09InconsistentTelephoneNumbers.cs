@@ -24,7 +24,9 @@ namespace Cleanse.Rules.Groups.CtsSam.Rules;
 /// rule 11 flags it instead (<see cref="TelephoneComparison"/>).
 /// </para>
 /// <para>
-/// Like rule 6, the finding carries the numbers: they are the discrepancy.
+/// Like rule 6, the finding carries the numbers: they are the discrepancy. It also says whether the
+/// SAM holders hold any of the CTS numbers compared, so that the CPHs where they hold none can be
+/// worked first.
 /// </para>
 /// </remarks>
 public sealed class Rule09InconsistentTelephoneNumbers : ICleanseRule
@@ -54,8 +56,9 @@ public sealed class Rule09InconsistentTelephoneNumbers : ICleanseRule
         ArgumentNullException.ThrowIfNull(context);
 
         var record = context.Record;
+        var cts = TelephoneComparison.CtsNumbers(record);
         var sam = TelephoneComparison.SamHolderNumbers(record);
-        var unmatched = Unmatched(TelephoneComparison.CtsNumbers(record), sam);
+        var unmatched = Unmatched(cts, sam);
         if (unmatched.Count == 0)
         {
             return null;
@@ -73,6 +76,7 @@ public sealed class Rule09InconsistentTelephoneNumbers : ICleanseRule
             TelephoneComparison.AddCtsFields(values, record);
             values["ctsUnmatchedNumbers"] = TelephoneComparison.Describe(unmatched);
             TelephoneComparison.AddSamHolderNumbers(values, sam);
+            values["samHoldsSomeCtsNumbers"] = HoldsSome(cts, sam) ? "true" : "false";
         });
     }
 
@@ -91,7 +95,16 @@ public sealed class Rule09InconsistentTelephoneNumbers : ICleanseRule
     private static IReadOnlyList<CtsTelephoneNumber> Unmatched(
         Dictionary<TelephoneKind, List<CtsTelephoneNumber>> cts,
         Dictionary<TelephoneKind, SortedSet<string>> sam) =>
-        [.. TelephoneComparison.Kinds
-            .Where(kind => cts[kind].Count > 0 && sam[kind].Count > 0)
-            .SelectMany(kind => cts[kind].Where(number => !sam[kind].Contains(number.Number)))];
+        [.. Compared(cts, sam).SelectMany(kind => cts[kind].Where(number => !sam[kind].Contains(number.Number)))];
+
+    /// <summary>Whether the SAM holders hold any CTS number of a type both systems have.</summary>
+    private static bool HoldsSome(
+        Dictionary<TelephoneKind, List<CtsTelephoneNumber>> cts,
+        Dictionary<TelephoneKind, SortedSet<string>> sam) =>
+        Compared(cts, sam).Any(kind => cts[kind].Exists(number => sam[kind].Contains(number.Number)));
+
+    private static IEnumerable<TelephoneKind> Compared(
+        Dictionary<TelephoneKind, List<CtsTelephoneNumber>> cts,
+        Dictionary<TelephoneKind, SortedSet<string>> sam) =>
+        TelephoneComparison.Kinds.Where(kind => cts[kind].Count > 0 && sam[kind].Count > 0);
 }

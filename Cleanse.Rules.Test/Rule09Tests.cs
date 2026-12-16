@@ -225,4 +225,16 @@ public class Rule09Tests
         Assert.Equal(Records.InBoth().SamHoldingId, finding.Context["samHoldingId"]);
         Assert.Equal("Wood Farm", finding.Context["samFeatureName"]);
     }
+
+    [Fact]
+    public void Says_whether_sam_holds_any_of_the_cts_numbers_compared()
+    {
+        var some = _rule.Evaluate(Records.Context(Records.InBoth() with { CtsCorrespondenceTelNumber = "01525 716666" }));
+        var none = _rule.Evaluate(Records.Context(Records.InBoth() with { SamPartyTelephones = [Landline("01234 567890")] }));
+
+        Assert.NotNull(some);
+        Assert.NotNull(none);
+        Assert.Equal("true", some.Context["samHoldsSomeCtsNumbers"]);
+        Assert.Equal("false", none.Context["samHoldsSomeCtsNumbers"]);
+    }
 }

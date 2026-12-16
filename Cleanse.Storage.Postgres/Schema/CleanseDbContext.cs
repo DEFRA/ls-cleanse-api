@@ -210,7 +210,8 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
                 .HasDefaultValue(false);
             entity.Property(e => e.Rule04IncludeCtsLocationEmail)
                 .HasColumnName("rule04_include_cts_location_email")
-                .HasDefaultValue(false);
+                .HasDefaultValue(true)
+                .HasSentinel(true);
         });
 
     /// <summary>

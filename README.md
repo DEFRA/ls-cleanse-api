@@ -75,31 +75,37 @@ The service ships one rule group, `cts-sam`:
 | `1`  | `01` `No-cattle-unit-in-Sam`                                | The SAM holding records no animal species code of `BSN`, `CTT` or `BFF`.                                               |
 | `3`  | `03` `Holding-name-mismatch-in-Sam`                         | The SAM holding's `FeatureName` is missing, a placeholder, or does not identify the same place as the CTS location name. |
 | `10` | `10` `Inconsistent-correspondence-addresses-in-CTS-and-Sam` | No SAM CPH holder's correspondence postcode is the postcode CTS sends correspondence to.                               |
-| `4`  | `04` `No-email-address-in-CTS-or-Sam`                       | No CTS keeper, correspondence or contact party has an email, and no SAM holder or owner does.                          |
+| `4`  | `04` `No-email-address-in-CTS-or-Sam`                       | No CTS keeper, correspondence or contact party, nor the location itself, has an email, and no SAM holder or owner does. |
 | `5`  | `05` `No-telephone-number-in-CTS-or-Sam`                    | CTS has no telephone or mobile number for its keeper, location, correspondence or contact, and no SAM holder has one.  |
-| `6`  | `06` `Inconsistent-email-addresses-in-CTS-and-Sam`          | CTS and SAM holders both have emails, but some CTS keeper, correspondence or contact email is not among the holders'.  |
-| `12` | `12` `Email-address-in-CTS-missing-in-Sam`                  | CTS has a keeper, correspondence or contact email, and no SAM holder has any email.                                    |
+| `6`  | `06` `Inconsistent-email-addresses-in-CTS-and-Sam`          | CTS and SAM holders both have emails, but the CTS keeper's is not among the holders' or, with no keeper email, no CTS email is. |
+| `12` | `12` `Email-address-in-CTS-missing-in-Sam`                  | CTS has a keeper, correspondence, contact or location email, and no SAM holder has any email.                          |
 | `9`  | `09` `Inconsistent-telephone-numbers-in-CTS-and-Sam`        | CTS and SAM holders both have landlines (or mobiles), but some CTS number of that type is not among the holders'.      |
 | `11` | `11` `Telephone-number-in-CTS-missing-in-Sam`               | CTS has a landline (or mobile), and no SAM holder has any number of that type.                                         |
 
 Each issue carries the rule number, error code and description, and the supporting CTS and SAM
 fields. Rule 4's and rule 5's issues carry only the SAM holding, never anyone's contact details.
 Rules 6, 9, 11 and 12 carry the emails or numbers they compared, because those are the discrepancy.
+Rules 6 and 9 also say whether SAM holds any of the CTS values compared (`samHoldsSomeCtsEmails`,
+`samHoldsSomeCtsNumbers`), so that the issues where it holds none can be worked first.
 
 Rules 6 and 12 compare emails ignoring letter case, and take each address in a field that holds
-several on its own. Rules 9 and 11 read numbers in national form, ignoring formatting, and ignore
-values that are not real UK numbers. A `07` number is a mobile and a `01`, `02` or `03` number a
-landline, wherever either system files it; any other number takes the type of the field it is in.
+several on its own. Rule 6 requires SAM to hold the CTS keeper's email; where CTS has no keeper
+email, any one of its emails is enough. Rules 9 and 11 read numbers in national form, ignoring
+formatting, and ignore values that are not real UK numbers. A `07` number is a mobile and a `01`,
+`02` or `03` number a landline, wherever either system files it; any other number takes the type
+of the field it is in.
 Per type, rule 11 flags a type the SAM holders lack entirely and rule 9 one
 they hold different numbers of, so no type is flagged by both. These rules read every SAM email
 and number from `PartyContact`. A snapshot from before Data Bridge 0.502.0 has no `PartyContact`,
 so only each party's first email, telephone and mobile are read, the run logs a warning, and rules
 6 and 9 overstate.
 
-Two admin settings widen what rule 4 counts as an email: `rule04IncludeSamKeepers` adds SAM
-keepers' emails, and `rule04IncludeCtsLocationEmail` adds the CTS location's own email. Both are
-off until an admin turns them on. A run reads the settings once, when it starts, so a change applies
-from the next run, which closes or reopens the issues it accounts for.
+Two admin settings change what the email rules count. `rule04IncludeSamKeepers` adds SAM keepers'
+emails to rule 4's, and is off until an admin turns it on. `rule04IncludeCtsLocationEmail` decides
+whether rules 4, 6 and 12 count the CTS location's own email, and is on until an admin turns it
+off; the one setting serves all three so that they still divide the CPHs without overlap. A run
+reads the settings once, when it starts, so a change applies from the next run, which closes or
+reopens the issues it accounts for.
 
 A run starts every day at `Rules:DailyRunAtUtc` (01:00 UTC by default) and can be started on demand
 with `POST /v1/runs/trigger`. Only one run per group is in flight at a time; if the service is
@@ -172,7 +178,7 @@ Only the front-end may change the lists; it decides who is an admin.
 
 | Method | Route          | Purpose                                                                                   |
 | ------ | -------------- | ----------------------------------------------------------------------------------------- |
-| `GET`  | `/v1/settings` | The service-wide settings. `minimumIssueAgeDays` is 14 until an admin changes it; `rule04IncludeSamKeepers` and `rule04IncludeCtsLocationEmail` are `false`. |
+| `GET`  | `/v1/settings` | The service-wide settings. `minimumIssueAgeDays` is 14 until an admin changes it; `rule04IncludeSamKeepers` is `false` and `rule04IncludeCtsLocationEmail` is `true`. |
 | `PUT`  | `/v1/settings` | Change them. `minimumIssueAgeDays` must be a whole number from 0, which lists every issue, to 365. A rule 4 switch left out keeps its value. |
 
 Only the front-end may change the settings, and a reset keeps them. Each change is audited under

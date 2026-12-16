@@ -1,5 +1,6 @@
 using Cleanse.Core.Domain;
 using Cleanse.Rules.Domain;
+using Cleanse.Rules.Groups.CtsSam;
 using Cleanse.Rules.Groups.CtsSam.Rules;
 using Cleanse.Rules.Test.Support;
 
@@ -13,6 +14,19 @@ public class Rule06Tests
 
     /// <summary>In both systems; CTS has the keeper's email and the SAM holder has another.</summary>
     private static CtsSamRecord Disagreeing() => Records.InBoth() with { SamPartyEmails = [Email("farm@woodfarm.example")] };
+
+    /// <summary>As <see cref="Disagreeing"/>, but CTS has no keeper email.</summary>
+    private static CtsSamRecord NoKeeperEmail() => Disagreeing() with { CtsKeeperEmailAddress = null };
+
+    private static CtsSamRecord With(CtsSamRecord record, string field, string email) => field switch
+    {
+        "correspondence" => record with { CtsCorrespondenceEmailAddress = email },
+        "contact" => record with { CtsContactEmailAddress = email },
+        _ => record with { CtsLocationEmailAddress = email }
+    };
+
+    private static IReadOnlyList<string> Unmatched(CtsSamRecord record, CtsSamRuleSettings? settings = null) =>
+        Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record, settings ?? CtsSamRuleSettings.Default);
 
     [Fact]
     public void Requires_the_holding_to_exist_in_sam()
@@ -47,23 +61,59 @@ public class Rule06Tests
     [Theory]
     [InlineData("correspondence")]
     [InlineData("contact")]
-    public void Every_cts_email_must_be_in_sam_not_just_the_keepers(string field)
+    [InlineData("location")]
+    public void Another_cts_email_sam_lacks_does_not_flag_a_holding_whose_keeper_email_it_has(string field)
     {
-        var record = field == "correspondence"
-            ? Records.InBoth() with { CtsCorrespondenceEmailAddress = "agent@example.test" }
-            : Records.InBoth() with { CtsContactEmailAddress = "agent@example.test" };
+        var record = With(Records.InBoth(), field, "agent@example.test");
 
-        Assert.Equal(["agent@example.test"], Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record));
-        Assert.Null(_rule.Evaluate(Records.Context(record with
-        {
-            SamPartyEmails = [.. record.SamPartyEmails, Email("agent@example.test", party: "C200")]
-        })));
+        Assert.Empty(Unmatched(record));
+        Assert.Null(_rule.Evaluate(Records.Context(record)));
+    }
+
+    [Theory]
+    [InlineData("correspondence")]
+    [InlineData("contact")]
+    [InlineData("location")]
+    public void The_keepers_email_must_be_in_sam_even_when_another_cts_email_is(string field)
+    {
+        Assert.Equal(["office@woodfarm.example"], Unmatched(With(Disagreeing(), field, "farm@woodfarm.example")));
     }
 
     [Fact]
-    public void Ignores_the_cts_locations_own_email()
+    public void Without_a_keeper_email_any_one_cts_email_in_sam_is_enough()
     {
-        Assert.Null(_rule.Evaluate(Records.Context(Records.InBoth() with { CtsLocationEmailAddress = "farm@woodfarm.example" })));
+        var record = NoKeeperEmail() with
+        {
+            CtsCorrespondenceEmailAddress = "agent@example.test",
+            CtsContactEmailAddress = "farm@woodfarm.example"
+        };
+
+        Assert.Empty(Unmatched(record));
+        Assert.Equal(
+            ["agent@example.test", "accounts@example.test"],
+            Unmatched(record with { CtsContactEmailAddress = "accounts@example.test" }));
+    }
+
+    [Fact]
+    public void Counts_the_cts_locations_own_email_unless_the_setting_is_off()
+    {
+        var off = new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: false);
+        var unheld = NoKeeperEmail() with { CtsLocationEmailAddress = "shop@woodfarm.example" };
+        var held = NoKeeperEmail() with
+        {
+            CtsCorrespondenceEmailAddress = "agent@example.test",
+            CtsLocationEmailAddress = "farm@woodfarm.example"
+        };
+
+        Assert.Equal(["shop@woodfarm.example"], Unmatched(unheld));
+        Assert.Empty(Unmatched(unheld, off));
+        Assert.Empty(Unmatched(held));
+        Assert.Equal(["agent@example.test"], Unmatched(held, off));
+
+        var finding = _rule.Evaluate(Records.Context(Disagreeing() with { CtsLocationEmailAddress = "shop@woodfarm.example" }, off));
+        Assert.NotNull(finding);
+        Assert.False(finding.Context.ContainsKey("ctsLocationEmailAddress"));
+        Assert.Equal("office@woodfarm.example", finding.Context["ctsUnmatchedEmails"]);
     }
 
     [Theory]
@@ -73,7 +123,7 @@ public class Rule06Tests
     {
         var record = Disagreeing() with { SamPartyEmails = [Email("farm@woodfarm.example"), Email("office@woodfarm.example", role, "C200")] };
 
-        Assert.Equal(["office@woodfarm.example"], Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record));
+        Assert.Equal(["office@woodfarm.example"], Unmatched(record));
     }
 
     [Fact]
@@ -81,7 +131,7 @@ public class Rule06Tests
     {
         var record = Records.InBoth() with { CtsKeeperEmailAddress = "Office@woodfarm.example; accounts@woodfarm.example" };
 
-        Assert.Equal(["accounts@woodfarm.example"], Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(record));
+        Assert.Equal(["accounts@woodfarm.example"], Unmatched(record));
     }
 
     [Fact]
@@ -89,15 +139,18 @@ public class Rule06Tests
     {
         var malformed = Records.InBoth() with { CtsKeeperEmailAddress = "office.woodfarm.example" };
 
-        Assert.Equal(["office.woodfarm.example"], Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(malformed));
-        Assert.Empty(Rule06InconsistentEmailAddresses.UnmatchedCtsEmails(
-            malformed with { SamPartyEmails = [Email("OFFICE.woodfarm.example")] }));
+        Assert.Equal(["office.woodfarm.example"], Unmatched(malformed));
+        Assert.Empty(Unmatched(malformed with { SamPartyEmails = [Email("OFFICE.woodfarm.example")] }));
     }
 
     [Fact]
     public void Fires_with_the_emails_being_compared()
     {
-        var record = Disagreeing() with { CtsCorrespondenceEmailAddress = "farm@woodfarm.example" };
+        var record = Disagreeing() with
+        {
+            CtsCorrespondenceEmailAddress = "farm@woodfarm.example",
+            CtsLocationEmailAddress = "shop@woodfarm.example"
+        };
 
         var finding = _rule.Evaluate(Records.Context(record));
 
@@ -106,9 +159,22 @@ public class Rule06Tests
         Assert.Equal("office@woodfarm.example", finding.Context["ctsKeeperEmailAddress"]);
         Assert.Equal("farm@woodfarm.example", finding.Context["ctsCorrespondenceEmailAddress"]);
         Assert.False(finding.Context.ContainsKey("ctsContactEmailAddress"));
-        Assert.Equal("office@woodfarm.example", finding.Context["ctsUnmatchedEmails"]);
+        Assert.Equal("shop@woodfarm.example", finding.Context["ctsLocationEmailAddress"]);
+        Assert.Equal("office@woodfarm.example; shop@woodfarm.example", finding.Context["ctsUnmatchedEmails"]);
         Assert.Equal("farm@woodfarm.example", finding.Context["samHolderEmails"]);
         Assert.Equal(Records.InBoth().SamHoldingId, finding.Context["samHoldingId"]);
         Assert.Equal("Wood Farm", finding.Context["samFeatureName"]);
+    }
+
+    [Fact]
+    public void Says_whether_sam_holds_any_of_the_cts_emails()
+    {
+        var some = _rule.Evaluate(Records.Context(Disagreeing() with { CtsCorrespondenceEmailAddress = "farm@woodfarm.example" }));
+        var none = _rule.Evaluate(Records.Context(Disagreeing()));
+
+        Assert.NotNull(some);
+        Assert.NotNull(none);
+        Assert.Equal("true", some.Context["samHoldsSomeCtsEmails"]);
+        Assert.Equal("false", none.Context["samHoldsSomeCtsEmails"]);
     }
 }

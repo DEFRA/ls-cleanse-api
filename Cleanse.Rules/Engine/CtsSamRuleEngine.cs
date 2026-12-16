@@ -65,7 +65,7 @@ public sealed class CtsSamRuleEngine(
 
         var settings = await LoadSettingsAsync(cancellationToken);
         logger.LogInformation(
-            "Run {RunId}: rule 4 counts SAM keepers' emails {Rule04IncludeSamKeepers}, the CTS location email {Rule04IncludeCtsLocationEmail}",
+            "Run {RunId}: rule 4 counts SAM keepers' emails {Rule04IncludeSamKeepers}; rules 4, 6 and 12 count the CTS location email {Rule04IncludeCtsLocationEmail}",
             runId, settings.Rule04IncludeSamKeepers, settings.Rule04IncludeCtsLocationEmail);
 
         await ReportAsync(runId, $"Acquiring snapshot ({dataSourceFactory.Description})", 0, 0, cancellationToken);

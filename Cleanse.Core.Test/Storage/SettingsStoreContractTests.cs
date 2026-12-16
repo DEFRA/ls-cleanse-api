@@ -27,14 +27,14 @@ public abstract class SettingsStoreContractTests
     }
 
     [Fact]
-    public async Task Rule_4s_switches_are_stored_independently()
+    public async Task The_email_switches_are_stored_independently()
     {
         var store = CreateStore();
 
-        await store.SaveAsync(new ServiceSettings(7, Rule04IncludeSamKeepers: true));
+        await store.SaveAsync(new ServiceSettings(7, Rule04IncludeSamKeepers: true, Rule04IncludeCtsLocationEmail: false));
         Assert.Equal(new ServiceSettings(7, true, false), await store.GetAsync());
 
-        await store.SaveAsync(new ServiceSettings(7, Rule04IncludeCtsLocationEmail: true));
+        await store.SaveAsync(new ServiceSettings(7, Rule04IncludeSamKeepers: false, Rule04IncludeCtsLocationEmail: true));
         Assert.Equal(new ServiceSettings(7, false, true), await store.GetAsync());
     }
 }

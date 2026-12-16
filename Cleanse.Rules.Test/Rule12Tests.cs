@@ -1,5 +1,6 @@
 using Cleanse.Core.Domain;
 using Cleanse.Rules.Domain;
+using Cleanse.Rules.Groups.CtsSam;
 using Cleanse.Rules.Groups.CtsSam.Rules;
 using Cleanse.Rules.Test.Support;
 
@@ -42,7 +43,18 @@ public class Rule12Tests
     public void Is_silent_when_cts_has_no_email()
     {
         Assert.Null(_rule.Evaluate(Records.Context(Missing() with { CtsKeeperEmailAddress = "  " })));
-        Assert.Null(_rule.Evaluate(Records.Context(Missing() with { CtsKeeperEmailAddress = null, CtsLocationEmailAddress = "farm@woodfarm.example" })));
+    }
+
+    [Fact]
+    public void Counts_the_cts_locations_own_email_unless_the_setting_is_off()
+    {
+        var record = Missing() with { CtsKeeperEmailAddress = null, CtsLocationEmailAddress = "farm@woodfarm.example" };
+
+        var finding = _rule.Evaluate(Records.Context(record));
+
+        Assert.NotNull(finding);
+        Assert.Equal("farm@woodfarm.example", finding.Context["ctsLocationEmailAddress"]);
+        Assert.Null(_rule.Evaluate(Records.Context(record, new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: false))));
     }
 
     [Theory]
@@ -53,7 +65,7 @@ public class Rule12Tests
         Assert.True(Rule12EmailAddressMissingInSam.IsMissingInSam(Missing() with
         {
             SamPartyEmails = [new SamPartyEmail("C200", role, "office@woodfarm.example")]
-        }));
+        }, CtsSamRuleSettings.Default));
     }
 
     [Fact]

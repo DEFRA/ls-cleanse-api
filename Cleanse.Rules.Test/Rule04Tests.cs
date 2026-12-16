@@ -96,11 +96,11 @@ public class Rule04Tests
     }
 
     [Fact]
-    public void The_cts_location_email_counts_only_when_the_setting_is_on()
+    public void The_cts_location_email_counts_unless_the_setting_is_off()
     {
         var record = Unreachable() with { CtsLocationEmailAddress = "farm@example.test" };
 
-        Assert.NotNull(_rule.Evaluate(Records.Context(record)));
-        Assert.Null(_rule.Evaluate(Records.Context(record, new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: true))));
+        Assert.Null(_rule.Evaluate(Records.Context(record)));
+        Assert.NotNull(_rule.Evaluate(Records.Context(record, new CtsSamRuleSettings(Rule04IncludeCtsLocationEmail: false))));
     }
 }
