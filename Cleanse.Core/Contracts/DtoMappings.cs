@@ -67,6 +67,10 @@ internal static class DtoMappings
         settings.Rule04IncludeSamKeepers,
         settings.Rule04IncludeCtsLocationEmail);
 
+    public static UserDto ToDto(this KnownUser user) => new(
+        user.Id, user.Issuer, user.Subject, user.TenantId, user.ObjectId, user.ClientId,
+        user.FullName, user.FirstLoggedInAtUtc, user.LastLoggedInAtUtc, user.Email, user.IsAssignable);
+
     public static RuleRunDto ToDto(this RuleRun run, DateTimeOffset now) => new(
         run.RunId,
         run.GroupId,

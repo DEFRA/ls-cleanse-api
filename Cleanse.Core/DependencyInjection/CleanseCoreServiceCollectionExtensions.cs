@@ -10,6 +10,7 @@ using Cleanse.Core.Commands.Maintenance;
 using Cleanse.Core.Commands.Mi;
 using Cleanse.Core.Commands.Runs;
 using Cleanse.Core.Commands.Settings;
+using Cleanse.Core.Commands.Users;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Dispatching;
 using Cleanse.Core.Queries.Audit;
@@ -80,6 +81,8 @@ public static class CleanseCoreServiceCollectionExtensions
         AddCommand<SetCodedValueActiveCommand, CodedValueDto, SetCodedValueActiveCommandHandler>(services);
 
         AddCommand<UpdateSettingsCommand, SettingsDto, UpdateSettingsCommandHandler>(services);
+
+        AddCommand<SetUserAssignableCommand, UserDto, SetUserAssignableCommandHandler>(services);
 
         AddCommand<ApplyImportBatchCommand, ImportBatchResult, ApplyImportBatchCommandHandler>(services);
         AddCommand<RegisterImportAssigneesCommand, int, RegisterImportAssigneesCommandHandler>(services);

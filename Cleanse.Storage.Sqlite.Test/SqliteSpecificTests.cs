@@ -315,13 +315,19 @@ public sealed class SqliteDataResetTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_full_reset_keeps_the_settings_and_their_audit()
+    public async Task A_full_reset_keeps_the_settings_and_the_audit_of_settings_and_users()
     {
         await SeedAsync(TestData.Group, "run-1", "a");
         await _harness.Settings.SaveAsync(new ServiceSettings(7));
         await _harness.Audit.AppendAsync(AuditEntry.ForSetting(
             ServiceSettings.MinimumIssueAgeDaysName,
             new IssueChange(AuditEventKind.SettingChanged, [new AuditChange("MinimumIssueAgeDays", "14", "7")]),
+            TestData.Alice,
+            TestData.Night1));
+        var user = Guid.NewGuid();
+        await _harness.Audit.AppendAsync(AuditEntry.ForUser(
+            user,
+            new IssueChange(AuditEventKind.UserAssignableChanged, [new AuditChange("IsAssignable", "True", "False")]),
             TestData.Alice,
             TestData.Night1));
 
@@ -331,6 +337,7 @@ public sealed class SqliteDataResetTests : IAsyncDisposable
         Assert.Equal(new ServiceSettings(7), await _harness.Settings.GetAsync());
         var subject = AuditSubjects.Setting(ServiceSettings.MinimumIssueAgeDaysName);
         Assert.Equal(1, (await _harness.Audit.GetForSubjectAsync(subject, PageRequest.Default)).TotalCount);
+        Assert.Equal(1, (await _harness.Audit.GetForSubjectAsync(AuditSubjects.User(user), PageRequest.Default)).TotalCount);
     }
 
     public ValueTask DisposeAsync() => _harness.DisposeAsync();

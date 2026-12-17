@@ -154,4 +154,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0016-user-assignable" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>Whether holdings can be assigned to each user, which an admin can switch off. Everyone starts assignable.</comment>
+        <sqlFile path="sql/0016_user_assignable.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

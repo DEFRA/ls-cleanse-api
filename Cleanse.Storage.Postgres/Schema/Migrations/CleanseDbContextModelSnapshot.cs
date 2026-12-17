@@ -1292,6 +1292,12 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("full_name");
 
+                    b.Property<bool>("IsAssignable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_assignable");
+
                     b.Property<string>("Issuer")
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)")

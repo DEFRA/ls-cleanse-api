@@ -32,7 +32,8 @@ public sealed class InMemoryUserStore : IUserStore
                     Email = existing.Email ?? (IsFree(login.Email) ? login.Email : null),
                     FirstLoggedInAtUtc = existing.FirstLoggedInAtUtc ?? login.FirstLoggedInAtUtc,
                     LastLoggedInAtUtc = existing.LastLoggedInAtUtc > login.LastLoggedInAtUtc
-                        ? existing.LastLoggedInAtUtc : login.LastLoggedInAtUtc
+                        ? existing.LastLoggedInAtUtc : login.LastLoggedInAtUtc,
+                    IsAssignable = existing.IsAssignable
                 };
 
             _users[user.Id] = user;
@@ -69,6 +70,22 @@ public sealed class InMemoryUserStore : IUserStore
         lock (_gate)
         {
             return Task.FromResult(_users.GetValueOrDefault(id));
+        }
+    }
+
+    public Task<KnownUser?> SetAssignableAsync(Guid id, bool isAssignable, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            if (!_users.TryGetValue(id, out var user))
+            {
+                return Task.FromResult<KnownUser?>(null);
+            }
+
+            user = user with { IsAssignable = isAssignable };
+            _users[id] = user;
+            return Task.FromResult<KnownUser?>(user);
         }
     }
 

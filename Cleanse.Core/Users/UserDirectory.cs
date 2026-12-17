@@ -28,7 +28,7 @@ internal sealed class UserDirectory(IUserStore users, TimeProvider clock) : IUse
         var user = await users.UpsertLoginAsync(new KnownUser(
             Guid.NewGuid(), request.Issuer, request.Subject, request.TenantId, request.ObjectId,
             request.ClientId, request.FullName, now, now, claimEmails.FirstOrDefault()), claimEmails, cancellationToken);
-        return ToDto(user);
+        return user.ToDto();
     }
 
     public async Task<Result<RegisterUsersResultDto>> RegisterAsync(
@@ -66,18 +66,14 @@ internal sealed class UserDirectory(IUserStore users, TimeProvider clock) : IUse
 
         var registered = await users.RegisterAsync(newcomers, cancellationToken);
         return new RegisterUsersResultDto(
-            [.. registered.Where(r => r.Created).Select(r => ToDto(r.User))],
-            [.. registered.Where(r => !r.Created).Select(r => ToDto(r.User))]);
+            [.. registered.Where(r => r.Created).Select(r => r.User.ToDto())],
+            [.. registered.Where(r => !r.Created).Select(r => r.User.ToDto())]);
     }
 
     public async Task<Result<PagedResult<UserDto>>> SearchAsync(
         PageRequest page, CancellationToken cancellationToken = default)
     {
         var result = await users.SearchAsync(page, cancellationToken);
-        return result.Map(ToDto);
+        return result.Map(user => user.ToDto());
     }
-
-    private static UserDto ToDto(KnownUser user) => new(
-        user.Id, user.Issuer, user.Subject, user.TenantId, user.ObjectId, user.ClientId,
-        user.FullName, user.FirstLoggedInAtUtc, user.LastLoggedInAtUtc, user.Email);
 }

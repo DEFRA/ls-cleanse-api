@@ -296,6 +296,12 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
             }
         }
 
+        if (!columns.Contains("is_assignable"))
+        {
+            await ExecuteAsync(connection, null,
+                "ALTER TABLE users ADD COLUMN is_assignable INTEGER NOT NULL DEFAULT 1", cancellationToken);
+        }
+
         await ExecuteAsync(connection, null, """
             DROP INDEX IF EXISTS ix_users_scope;
             CREATE UNIQUE INDEX IF NOT EXISTS ux_users_identity ON users (issuer, client_id, subject);

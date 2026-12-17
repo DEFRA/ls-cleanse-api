@@ -229,6 +229,33 @@ public sealed class ImportAssignmentTests
     }
 
     [Fact]
+    public async Task Someone_who_cant_be_assigned_leaves_the_holding_unassigned_with_a_warning()
+    {
+        var users = new InMemoryUserStore();
+        var jen = (await users.RegisterAsync([KnownUser.Unclaimed("jen.graham@defra.gov.uk", "Jen Graham")]))[0].User;
+        await users.SetAssignableAsync(jen.Id, false);
+        var imports = new InMemoryImportJobStore();
+        var issues = new InMemoryIssueStore();
+        var holdings = new InMemoryHoldingStore();
+        var issue = TestData.NewIssue("admin-only");
+        await issues.SaveAsync(issue, null);
+        var holding = Holding.New(KeyOf(issue), TestData.Night1);
+        holding.SyncAssignment(null, "Former Assignee", TestData.Night1);
+        Assert.True(await holdings.SaveAsync(holding, 0));
+        var job = await JobAsync(imports);
+
+        Assert.True((await Handler(imports, issues, users, holdings).HandleAsync(new ApplyImportBatchCommand(job.Id,
+            [Row(issue, "Jen Graham") with { AssignedEmail = "jen.graham@defra.gov.uk" }], Actor.System))).IsSuccess);
+
+        var updated = (await holdings.GetAsync(KeyOf(issue)))!;
+        Assert.Null(updated.AssignedUserId);
+        Assert.Null(updated.AssignedTo);
+        var warning = Assert.Single((await imports.GetRejectionsAsync(job.Id, PageRequest.Default)).Items);
+        Assert.Equal(ImportRejectionReasons.AssigneeNotAssignable, warning.Reason);
+        Assert.Contains("Jen Graham", warning.Detail);
+    }
+
+    [Fact]
     public async Task An_assignment_changed_in_Cleanse_is_left_alone_by_later_imports()
     {
         var users = new InMemoryUserStore();

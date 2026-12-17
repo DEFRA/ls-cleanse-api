@@ -7,9 +7,12 @@ namespace Cleanse.Storage.Sqlite.Stores;
 
 internal sealed class SqliteUserStore(CleanseSqliteDatabase database) : IUserStore
 {
-    private const string Columns =
+    // Everything a sign-in writes. Whether someone can be assigned holdings is left to its default.
+    private const string LoginColumns =
         "id, issuer, subject, tenant_id, object_id, client_id, full_name, " +
         "first_logged_in_at_utc, last_logged_in_at_utc, email";
+
+    private const string Columns = LoginColumns + ", is_assignable";
 
     public async Task<KnownUser> UpsertLoginAsync(
         KnownUser login, IReadOnlyCollection<string> claimEmails, CancellationToken cancellationToken = default)
@@ -45,7 +48,7 @@ internal sealed class SqliteUserStore(CleanseSqliteDatabase database) : IUserSto
             if (existing is null)
             {
                 write.CommandText = $"""
-                    INSERT INTO users ({Columns})
+                    INSERT INTO users ({LoginColumns})
                     VALUES ($id, $issuer, $subject, $tenant, $object, $client, $name, $first, $last, $email)
                     RETURNING {Columns}
                     """;
@@ -148,6 +151,25 @@ internal sealed class SqliteUserStore(CleanseSqliteDatabase database) : IUserSto
         return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
     }
 
+    public async Task<KnownUser?> SetAssignableAsync(Guid id, bool isAssignable, CancellationToken cancellationToken = default)
+    {
+        await database.DirectoryGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var connection = await database.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"UPDATE users SET is_assignable = $assignable WHERE id = $id RETURNING {Columns}";
+            command.Bind("$id", id.ToString());
+            command.Bind("$assignable", isAssignable ? 1 : 0);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
+        }
+        finally
+        {
+            database.DirectoryGate.Release();
+        }
+    }
+
     public async Task<PagedResult<KnownUser>> SearchAsync(PageRequest page, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(page);
@@ -223,5 +245,6 @@ internal sealed class SqliteUserStore(CleanseSqliteDatabase database) : IUserSto
         reader.GetString(6),
         reader.IsDBNull(7) ? null : SqliteMappings.ToTimestamp(reader.GetString(7)),
         reader.IsDBNull(8) ? null : SqliteMappings.ToTimestamp(reader.GetString(8)),
-        reader.IsDBNull(9) ? null : reader.GetString(9));
+        reader.IsDBNull(9) ? null : reader.GetString(9),
+        reader.GetInt64(10) != 0);
 }

@@ -14,7 +14,9 @@ internal sealed class UserRow
     public DateTimeOffset? FirstLoggedInAtUtc { get; set; }
     public DateTimeOffset? LastLoggedInAtUtc { get; set; }
     public string? Email { get; set; }
+    public bool IsAssignable { get; set; } = true;
 
     public KnownUser ToDomain() => new(
-        Id, Issuer, Subject, TenantId, ObjectId, ClientId, FullName, FirstLoggedInAtUtc, LastLoggedInAtUtc, Email);
+        Id, Issuer, Subject, TenantId, ObjectId, ClientId, FullName, FirstLoggedInAtUtc, LastLoggedInAtUtc, Email,
+        IsAssignable);
 }

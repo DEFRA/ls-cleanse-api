@@ -7,7 +7,10 @@ using Cleanse.Core.Queries.Issues;
 
 namespace Cleanse.Core.Commands.Holdings;
 
-/// <summary>Assigns a holding to a known user, or with a null user unassigns it.</summary>
+/// <summary>
+/// Assigns a holding to a known user who can be assigned holdings, or with a null user unassigns
+/// it. Its current assignee is accepted even if they no longer can be, so saving the form unchanged works.
+/// </summary>
 public sealed record AssignHoldingCommand(
     HoldingKey Holding,
     Guid? UserId,
@@ -50,6 +53,11 @@ internal sealed class AssignHoldingCommandHandler(
         if (command.ExpectedVersion is { } expected && expected != loaded)
         {
             return DomainErrors.HoldingConcurrencyConflict(key.Cph, expected, loaded);
+        }
+
+        if (user is { IsAssignable: false } && holding.AssignedUserId != user.Id)
+        {
+            return DomainErrors.UserNotAssignable(user.Id, user.FullName);
         }
 
         var change = holding.AssignKnownUser(user, now);

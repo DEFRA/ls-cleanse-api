@@ -223,7 +223,9 @@ CREATE TABLE IF NOT EXISTS users (
     full_name               TEXT NOT NULL,
     first_logged_in_at_utc  TEXT     NULL,
     last_logged_in_at_utc   TEXT     NULL,
-    email                   TEXT     NULL
+    email                   TEXT     NULL,
+    -- 0 for someone an admin has said can't be assigned holdings. Signing in never changes it.
+    is_assignable           INTEGER NOT NULL DEFAULT 1
 );
 
 -- The admin-maintained lists. Never deleted, by a reset or otherwise: notes, actions and issue

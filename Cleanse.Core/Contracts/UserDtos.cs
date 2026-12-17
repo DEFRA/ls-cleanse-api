@@ -46,6 +46,7 @@ public sealed record RegisterUsersResultDto(IReadOnlyList<UserDto> Created, IRea
 
 /// <summary>
 /// A known user. The Entra identity and login times are null until their first sign-in.
+/// <see cref="IsAssignable"/> is false for someone an admin has said can't be assigned holdings.
 /// </summary>
 public sealed record UserDto(
     Guid Id,
@@ -57,4 +58,5 @@ public sealed record UserDto(
     string FullName,
     DateTimeOffset? FirstLoggedInAtUtc,
     DateTimeOffset? LastLoggedInAtUtc,
-    string? Email);
+    string? Email,
+    bool IsAssignable);

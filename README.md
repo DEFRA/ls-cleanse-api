@@ -151,7 +151,7 @@ A CPH contains slashes, so it is passed in the query string or the body, never t
 | Method | Route                          | Purpose                                                                                                   |
 | ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `GET`  | `/v1/holdings?groupId&cph`     | Every issue at the CPH, open first, with the holding's status, assignee, notes and history.              |
-| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. SPOL imports then leave the assignment alone.       |
+| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. SPOL imports then leave the assignment alone. Someone who can't be assigned holdings is refused, unless the holding is already theirs. |
 | `POST` | `/v1/holdings/notes`           | Add a note. Notes are never edited or removed.                                                           |
 | `POST` | `/v1/holdings/actions`         | Record one or more actions, of types from the `action-types` list, with an optional note.               |
 | `POST` | `/v1/holdings/workflow-status` | Give several of the holding's issues one new status, all or none, with a reason, end date and note as needed. |
@@ -215,7 +215,8 @@ Nothing can be loaded while the dataset is being processed.
 Processing first adds everyone in Assigned to who has an email address and is not yet a user, named
 as SharePoint names them, then applies the rows as the file upload did: workflow status, SPOL notes,
 priority, date received, contact dates as history, and the holding's assignee, matched by email and
-then by name. Only the front-end may call these endpoints. Datasets hold keepers' contact details,
+then by name. A holding SPOL gives to someone who can't be assigned holdings is left unassigned,
+with a warning. Only the front-end may call these endpoints. Datasets hold keepers' contact details,
 so delete one once it has been processed. A reset keeps datasets, and deletes their import jobs.
 
 ### Runs and rules
@@ -268,8 +269,13 @@ everything else.
 | ------ | -------------------- | -------------------------------------------------------------------------------------------- |
 | `POST` | `/v1/users/logins`   | Record that someone has signed in to the front-end. A first sign-in claims the user added for their email address. |
 | `POST` | `/v1/users`          | Add people by email address before they sign in, so holdings can be assigned to them.    |
-| `GET`  | `/v1/users`          | Everyone Cleanse knows about, signed in or not, paged and ordered by name.                  |
+| `GET`  | `/v1/users`          | Everyone Cleanse knows about, signed in or not, paged and ordered by name, with whether holdings can be assigned to them. |
+| `PUT`  | `/v1/users/{id}/assignable` | Say whether holdings can be assigned to someone, `{ "isAssignable": false }` for an admin who does no casework. Audited. |
 | `GET`  | `/v1/diagnostics`    | Dependency checks, issue counts and build information, for the front-end's status page.      |
+
+Everyone can be assigned holdings until an admin says otherwise, and signing in never changes it.
+Switching it off changes nothing else: what someone may do is decided by their Entra role, and
+holdings already theirs stay so until someone reassigns them.
 
 ## Requirements
 

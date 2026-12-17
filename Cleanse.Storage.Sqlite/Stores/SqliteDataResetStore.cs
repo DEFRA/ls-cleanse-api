@@ -50,16 +50,18 @@ internal sealed class SqliteDataResetStore(CleanseSqliteDatabase database) : IDa
             """);
 
         // Has to precede both tables it reads: audit rows reach their group through them. The
-        // admin lists and settings outlive a reset, so their audit does too.
+        // admin lists, settings and users outlive a reset, so their audit does too.
         const string codedValue = AuditSubjects.CodedValuePrefix;
         const string setting = AuditSubjects.SettingPrefix;
+        const string user = AuditSubjects.UserPrefix;
         const string holding = AuditSubjects.HoldingPrefix;
         var audit = await DeleteAsync(
             $"""
             DELETE FROM audit_entries
             WHERE subject IS NULL
                OR (substr(subject, 1, {codedValue.Length}) <> '{codedValue}'
-                   AND substr(subject, 1, {setting.Length}) <> '{setting}')
+                   AND substr(subject, 1, {setting.Length}) <> '{setting}'
+                   AND substr(subject, 1, {user.Length}) <> '{user}')
             """,
             $"""
             DELETE FROM audit_entries

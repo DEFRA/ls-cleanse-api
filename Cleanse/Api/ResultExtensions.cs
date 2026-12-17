@@ -31,6 +31,7 @@ public static class ResultExtensions
                 or ErrorCodes.RunNotFound
                 or ErrorCodes.HoldingNotFound
                 or ErrorCodes.CodedValueNotFound
+                or ErrorCodes.UserNotFound
                 or ErrorCodes.GroupNotFound
                 or ErrorCodes.DatasetNotFound => StatusCodes.Status404NotFound,
 

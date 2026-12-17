@@ -90,6 +90,8 @@ public sealed record AddCodedValueRequest(
 
 public sealed record SetCodedValueActiveRequest([property: Required] bool? IsActive);
 
+public sealed record SetUserAssignableRequest([property: Required] bool? IsAssignable);
+
 /// <summary>A rule 4 switch left out keeps the value it has.</summary>
 public sealed record UpdateSettingsRequest(
     [property: Required, Range(0, ServiceSettings.MaxMinimumIssueAgeDays)] int? MinimumIssueAgeDays,

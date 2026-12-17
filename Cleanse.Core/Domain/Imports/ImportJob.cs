@@ -265,4 +265,7 @@ public static class ImportRejectionReasons
 
     /// <summary>An item named more than one person. The first was given the holding.</summary>
     public const string AssigneeSeveral = "assignee_several";
+
+    /// <summary>The person named can't be assigned holdings, so the holding was left unassigned.</summary>
+    public const string AssigneeNotAssignable = "assignee_not_assignable";
 }

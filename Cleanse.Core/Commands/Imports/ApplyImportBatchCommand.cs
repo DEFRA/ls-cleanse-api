@@ -10,7 +10,8 @@ namespace Cleanse.Core.Commands.Imports;
 /// Applies one chunk of an external extract. Rows with no matching issue are recorded for the
 /// reconciliation report rather than creating anything: the rules engine owns issue creation.
 /// Assignees are matched by email address, then by unique name, against the users there are;
-/// <see cref="RegisterImportAssigneesCommand"/> adds the newcomers before the first chunk.
+/// <see cref="RegisterImportAssigneesCommand"/> adds the newcomers before the first chunk. A
+/// holding SPOL gives to someone who can't be assigned holdings is left unassigned, with a warning.
 /// </summary>
 public sealed record ApplyImportBatchCommand(
     Guid ImportJobId,
@@ -146,6 +147,15 @@ internal sealed class ApplyImportBatchCommandHandler(
                     }
                 }
 
+                var detail = "Assignment warning: kept as text, because no single known user has that name.";
+                if (user is { IsAssignable: false })
+                {
+                    warning = ImportRejectionReasons.AssigneeNotAssignable;
+                    detail = $"Assignment warning: left unassigned, because {user.FullName} can't be assigned holdings.";
+                    user = null;
+                    assignee = null;
+                }
+
                 var holding = current ?? Holding.New(holdingKey, now);
                 var assignment = holding.SyncAssignment(user, assignee, now);
                 if (assignment.IsMaterial)
@@ -156,8 +166,7 @@ internal sealed class ApplyImportBatchCommandHandler(
 
                 if (warning is not null)
                 {
-                    rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, row.IssueId.Value,
-                        warning, "Assignment warning: kept as text, because no single known user has that name."));
+                    rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, row.IssueId.Value, warning, detail));
                 }
             }
 

@@ -334,6 +334,7 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.FirstLoggedInAtUtc).HasColumnName("first_logged_in_at_utc");
             entity.Property(e => e.LastLoggedInAtUtc).HasColumnName("last_logged_in_at_utc");
             entity.Property(e => e.Email).HasColumnName("email").HasMaxLength(320);
+            entity.Property(e => e.IsAssignable).HasColumnName("is_assignable").HasDefaultValue(true).HasSentinel(true);
             entity.HasIndex(e => new { e.Issuer, e.ClientId, e.Subject })
                 .IsUnique().HasDatabaseName("ux_users_identity");
             // Stored lower-case, so a plain unique index is case-insensitive in effect.
