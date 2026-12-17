@@ -107,6 +107,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -139,13 +143,20 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("List", "NameKey")
                         .IsUnique()
-                        .HasDatabaseName("ux_coded_values_list_name");
+                        .HasDatabaseName("ux_coded_values_list_name")
+                        .HasFilter("category_id IS NULL");
+
+                    b.HasIndex("List", "CategoryId", "NameKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_coded_values_list_category_name");
 
                     b.ToTable("coded_values", null, t =>
                         {
-                            t.HasCheckConstraint("ck_coded_values_list", "list IN ('action-types', 'resolved-reasons', 'cant-resolve-reasons')");
+                            t.HasCheckConstraint("ck_coded_values_list", "list IN ('action-types', 'resolved-reasons', 'cant-resolve-reasons', 'action-categories')");
                         });
                 });
 
@@ -1336,6 +1347,15 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasDatabaseName("ux_users_identity");
 
                     b.ToTable("users", (string)null);
+                });
+
+            modelBuilder.Entity("Cleanse.Storage.Postgres.Schema.CodedValueRow", b =>
+                {
+                    b.HasOne("Cleanse.Storage.Postgres.Schema.CodedValueRow", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_coded_values_category");
                 });
 
             modelBuilder.Entity("Cleanse.Storage.Postgres.Schema.HoldingActionRow", b =>

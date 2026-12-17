@@ -141,6 +141,9 @@ internal sealed class CodedValueRow
     public DateTimeOffset CreatedAtUtc { get; set; }
 
     public DateTimeOffset UpdatedAtUtc { get; set; }
+
+    /// <summary>The action category an action type is in. Null for every other list.</summary>
+    public Guid? CategoryId { get; set; }
 }
 
 /// <summary>The one row of service-wide settings. Its id is always 1.</summary>

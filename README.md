@@ -169,14 +169,18 @@ with `403` or `400`. Without it, changes are recorded against the calling servic
 
 ### Lists
 
-The admin-maintained lists are `action-types`, `resolved-reasons` and `cant-resolve-reasons`.
-Entries are added and switched on or off, never renamed or deleted, and a reset keeps them.
+The admin-maintained lists are `action-types`, `resolved-reasons`, `cant-resolve-reasons` and
+`action-categories`. Entries are added and switched on or off, never renamed or deleted, and a reset
+keeps them. An action type may sit in an action category, such as Email, and its name need only be
+unique there, so "SAM record correct - NFA" can be in several. Recorded actions are named with their
+category, as "Email: SAM record correct - NFA", in a holding's history and on the MI dashboard.
 
 | Method | Route                            | Purpose                                                             |
 | ------ | -------------------------------- | ------------------------------------------------------------------- |
-| `GET`  | `/v1/lists/{list}`               | Every entry, ordered by name. `activeOnly=true` leaves out those switched off. |
-| `POST` | `/v1/lists/{list}`               | Add an entry. `409` if the list already has that name.             |
+| `GET`  | `/v1/lists/{list}`               | Every entry, ordered by name. `activeOnly=true` leaves out those switched off, and action types whose category is switched off. |
+| `POST` | `/v1/lists/{list}`               | Add an entry, an action type with an optional `categoryId`. `409` if the list, or the category, already has that name. |
 | `PUT`  | `/v1/lists/{list}/{id}/active`   | Switch an entry on or off.                                          |
+| `PUT`  | `/v1/lists/action-types/{id}/category` | Move an action type to a category that is switched on, or out of one with `null`. |
 
 Only the front-end may change the lists; it decides who is an admin.
 

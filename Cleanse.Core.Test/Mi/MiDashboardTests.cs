@@ -203,6 +203,25 @@ public class MiDashboardTests
     }
 
     [Fact]
+    public async Task Action_types_are_named_with_their_category()
+    {
+        using var s = new MiScenario();
+        var (_, asAlice) = await s.PersonAsync("Alice Smith");
+        var email = await s.Harness.AddCodedValueAsync(CodedList.ActionCategory, "Email");
+        var added = (await s.Harness.SendAsync(
+            new AddCodedValueCommand(CodedList.ActionType, "Email added", TestData.Alice, email))).Id;
+
+        await s.NightAsync(At(A));
+        s.Clock.Advance(TimeSpan.FromHours(8));
+        await s.ActAsync(asAlice, A, added);
+
+        var work = await s.WorkAsync();
+
+        var type = Assert.Single(work.ActionTypes, t => t.Id == added);
+        Assert.Equal(("Email: Email added", 1), (type.Name, type.Count));
+    }
+
+    [Fact]
     public async Task Actions_recorded_on_each_holding_closed()
     {
         using var s = new MiScenario();

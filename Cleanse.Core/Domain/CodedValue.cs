@@ -10,7 +10,10 @@ public enum CodedList
     ResolvedReason,
 
     /// <summary>Reasons an issue can't be resolved. One is required to give that outcome.</summary>
-    CantResolveReason
+    CantResolveReason,
+
+    /// <summary>What action types are grouped under, such as "Email". An action type may have one.</summary>
+    ActionCategory
 }
 
 public static class CodedLists
@@ -18,12 +21,14 @@ public static class CodedLists
     public const string ActionTypes = "action-types";
     public const string ResolvedReasons = "resolved-reasons";
     public const string CantResolveReasons = "cant-resolve-reasons";
+    public const string ActionCategories = "action-categories";
 
     public static string ToWire(this CodedList list) => list switch
     {
         CodedList.ActionType => ActionTypes,
         CodedList.ResolvedReason => ResolvedReasons,
         CodedList.CantResolveReason => CantResolveReasons,
+        CodedList.ActionCategory => ActionCategories,
         _ => throw new ArgumentOutOfRangeException(nameof(list), list, null)
     };
 
@@ -39,6 +44,9 @@ public static class CodedLists
                 return true;
             case CantResolveReasons:
                 list = CodedList.CantResolveReason;
+                return true;
+            case ActionCategories:
+                list = CodedList.ActionCategory;
                 return true;
             default:
                 list = default;
@@ -61,18 +69,26 @@ public sealed record CodedValueSnapshot(
     string Name,
     bool IsActive,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    Guid? CategoryId = null);
 
 /// <summary>
 /// One entry in an admin-maintained list. Entries are never renamed or deleted, so what was
-/// recorded against one keeps its meaning; a deactivated entry is just no longer offered.
+/// recorded against one keeps its meaning; a deactivated entry is just no longer offered. An
+/// action type may sit in a category, and its name need only be unique within that category.
 /// </summary>
 public sealed class CodedValue
 {
     public const int MaxNameLength = 100;
 
     private CodedValue(
-        Guid id, CodedList list, string name, bool isActive, DateTimeOffset createdAtUtc, DateTimeOffset updatedAtUtc)
+        Guid id,
+        CodedList list,
+        string name,
+        bool isActive,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset updatedAtUtc,
+        Guid? categoryId)
     {
         Id = id;
         List = list;
@@ -80,6 +96,7 @@ public sealed class CodedValue
         IsActive = isActive;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = updatedAtUtc;
+        CategoryId = categoryId;
     }
 
     public Guid Id { get; }
@@ -97,13 +114,23 @@ public sealed class CodedValue
 
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
+    /// <summary>The action category an action type is grouped under. Null for anything else.</summary>
+    public Guid? CategoryId { get; private set; }
+
     public static string KeyOf(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
         return name.Trim().ToLowerInvariant();
     }
 
-    public static Result<CodedValue> Create(CodedList list, string? name, DateTimeOffset now)
+    /// <summary>An action type as people see it once categories matter, such as "Email: Email added".</summary>
+    public static string ActionLabel(CodedValue type, CodedValue? category)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return category is null ? type.Name : $"{category.Name}: {type.Name}";
+    }
+
+    public static Result<CodedValue> Create(CodedList list, string? name, DateTimeOffset now, Guid? categoryId = null)
     {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed))
@@ -116,17 +143,23 @@ public sealed class CodedValue
             return DomainErrors.Validation($"A name can be up to {MaxNameLength} characters.");
         }
 
-        return new CodedValue(Guid.CreateVersion7(now), list, trimmed, isActive: true, now, now);
+        if (categoryId is not null && list != CodedList.ActionType)
+        {
+            return DomainErrors.Validation("Only action types have a category.");
+        }
+
+        return new CodedValue(Guid.CreateVersion7(now), list, trimmed, isActive: true, now, now, categoryId);
     }
 
     public static CodedValue FromSnapshot(CodedValueSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         return new CodedValue(
-            snapshot.Id, snapshot.List, snapshot.Name, snapshot.IsActive, snapshot.CreatedAtUtc, snapshot.UpdatedAtUtc);
+            snapshot.Id, snapshot.List, snapshot.Name, snapshot.IsActive, snapshot.CreatedAtUtc, snapshot.UpdatedAtUtc,
+            snapshot.CategoryId);
     }
 
-    public CodedValueSnapshot ToSnapshot() => new(Id, List, Name, IsActive, CreatedAtUtc, UpdatedAtUtc);
+    public CodedValueSnapshot ToSnapshot() => new(Id, List, Name, IsActive, CreatedAtUtc, UpdatedAtUtc, CategoryId);
 
     public IssueChange SetActive(bool active, DateTimeOffset now)
     {
@@ -139,5 +172,24 @@ public sealed class CodedValue
         IsActive = active;
         UpdatedAtUtc = now;
         return new IssueChange(active ? AuditEventKind.CodedValueActivated : AuditEventKind.CodedValueDeactivated, [change]);
+    }
+
+    /// <summary>Puts an action type in a category, or with null takes it out of one.</summary>
+    public IssueChange SetCategory(Guid? categoryId, DateTimeOffset now)
+    {
+        if (List != CodedList.ActionType)
+        {
+            throw new InvalidOperationException("Only action types have a category.");
+        }
+
+        if (CategoryId == categoryId)
+        {
+            return IssueChange.None;
+        }
+
+        var change = new AuditChange(nameof(CategoryId), CategoryId?.ToString(), categoryId?.ToString());
+        CategoryId = categoryId;
+        UpdatedAtUtc = now;
+        return new IssueChange(AuditEventKind.CodedValueRecategorised, [change]);
     }
 }

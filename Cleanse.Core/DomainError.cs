@@ -94,8 +94,10 @@ public static class DomainErrors
     public static DomainError CodedValueNotFound(Guid id) =>
         new(ErrorCodes.CodedValueNotFound, $"No list entry has id '{id}'.", id.ToString());
 
-    public static DomainError CodedValueDuplicateName(string list, string name) =>
-        new(ErrorCodes.CodedValueDuplicateName, $"The {list} list already has an entry called '{name}'.");
+    public static DomainError CodedValueDuplicateName(string list, string name, string? category = null) =>
+        new(ErrorCodes.CodedValueDuplicateName, category is null
+            ? $"The {list} list already has an entry called '{name}'."
+            : $"The category '{category}' already has an action type called '{name}'.");
 
     public static DomainError UserNotFound(Guid id) =>
         new(ErrorCodes.UserNotFound, $"No user has id '{id}'.", id.ToString());

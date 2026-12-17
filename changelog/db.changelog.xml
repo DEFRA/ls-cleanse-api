@@ -170,4 +170,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0018-action-categories" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>Action categories join the admin lists. An action type may sit in one, and its name need only be unique there. Changes no existing data.</comment>
+        <sqlFile path="sql/0018_action_categories.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

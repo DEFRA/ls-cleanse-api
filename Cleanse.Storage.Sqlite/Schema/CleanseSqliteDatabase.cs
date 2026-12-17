@@ -58,6 +58,7 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         await UpgradeImportDatasetsAsync(connection, cancellationToken);
         await UpgradeRule04SettingsAsync(connection, cancellationToken);
         await UpgradeMiHoldingStatesAsync(connection, cancellationToken);
+        await UpgradeCodedValuesAsync(connection, cancellationToken);
     }
 
     private static async Task<bool> TableExistsAsync(
@@ -220,6 +221,51 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Mirrors the ActionCategories migration: action categories join the lists, and an action
+    /// type's name need only be unique within its category. SQLite cannot change a CHECK in place,
+    /// so an older table is rebuilt, with foreign keys off outside the transaction as its documented
+    /// procedure requires.
+    /// </summary>
+    private static async Task UpgradeCodedValuesAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (!(await ColumnsAsync(connection, null, "coded_values", cancellationToken)).Contains("category_id"))
+        {
+            await ExecuteAsync(connection, null, "PRAGMA foreign_keys = OFF", cancellationToken);
+            try
+            {
+                await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+                await ExecuteAsync(connection, transaction, """
+                    CREATE TABLE coded_values_upgraded (
+                        id              TEXT    NOT NULL PRIMARY KEY,
+                        list            TEXT    NOT NULL CHECK (list IN ('action-types', 'resolved-reasons', 'cant-resolve-reasons', 'action-categories')),
+                        name            TEXT    NOT NULL,
+                        name_key        TEXT    NOT NULL,
+                        is_active       INTEGER NOT NULL,
+                        created_at_utc  TEXT    NOT NULL,
+                        updated_at_utc  TEXT    NOT NULL,
+                        category_id     TEXT        NULL REFERENCES coded_values(id) ON DELETE RESTRICT
+                    );
+                    INSERT INTO coded_values_upgraded (id, list, name, name_key, is_active, created_at_utc, updated_at_utc)
+                    SELECT id, list, name, name_key, is_active, created_at_utc, updated_at_utc FROM coded_values;
+                    DROP TABLE coded_values;
+                    ALTER TABLE coded_values_upgraded RENAME TO coded_values;
+                    """, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            finally
+            {
+                await ExecuteAsync(connection, null, "PRAGMA foreign_keys = ON", cancellationToken);
+            }
+        }
+
+        await ExecuteAsync(connection, null, """
+            DROP INDEX IF EXISTS ux_coded_values_list_name;
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_coded_values_list_category_name
+                ON coded_values (list, ifnull(category_id, ''), name_key);
+            """, cancellationToken);
     }
 
     /// <summary>

@@ -60,7 +60,8 @@ internal static class DtoMappings
         value.Name,
         value.IsActive,
         value.CreatedAtUtc,
-        value.UpdatedAtUtc);
+        value.UpdatedAtUtc,
+        value.CategoryId);
 
     public static SettingsDto ToDto(this ServiceSettings settings) => new(
         settings.MinimumIssueAgeDays,

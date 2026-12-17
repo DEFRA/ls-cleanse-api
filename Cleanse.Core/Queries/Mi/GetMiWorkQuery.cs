@@ -2,6 +2,7 @@ using Cleanse.Core.Abstractions;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Domain.Mi;
+using Cleanse.Core.Queries.CodedValues;
 
 namespace Cleanse.Core.Queries.Mi;
 
@@ -110,6 +111,8 @@ internal sealed class GetMiWorkQueryHandler(
 
         var holdings = await store.CountHoldingStatesAsync(groupId, cancellationToken);
         var actionTypes = await codedValues.ListAsync(CodedList.ActionType, cancellationToken);
+        var actionLabels = ActionTypeLabels.Of(
+            actionTypes, await codedValues.ListAsync(CodedList.ActionCategory, cancellationToken));
         var resolvedReasons = await codedValues.ListAsync(CodedList.ResolvedReason, cancellationToken);
         var cantResolveReasons = await codedValues.ListAsync(CodedList.CantResolveReason, cancellationToken);
         var markers = await MiReadModel.MarkersAsync(imports, groupId, period, refresh?.HistoryFromUtc, cancellationToken);
@@ -163,7 +166,7 @@ internal sealed class GetMiWorkQueryHandler(
             [.. closed.Where(Current)], workedNow, lastActive);
 
         var actionsNow = actions.Where(Current).ToList();
-        var types = TypeTotals(actionTypes, actionsNow);
+        var types = TypeTotals(actionTypes, actionLabels, actionsNow);
 
         return new MiWorkDto(
             groupId,
@@ -317,9 +320,10 @@ internal sealed class GetMiWorkQueryHandler(
 
     /// <summary>
     /// Every active entry, used or not, then any entry no longer offered that was used. Sorted
-    /// largest first, so the first few are the ones that matter.
+    /// largest first, so the first few are the ones that matter. Named with their category.
     /// </summary>
-    private static List<MiListEntryDto> TypeTotals(IReadOnlyList<CodedValue> list, IReadOnlyList<MiEventCount> counts)
+    private static List<MiListEntryDto> TypeTotals(
+        IReadOnlyList<CodedValue> list, IReadOnlyDictionary<Guid, string> labels, IReadOnlyList<MiEventCount> counts)
     {
         var used = counts
             .Where(count => count.ReasonId is not null)
@@ -329,7 +333,8 @@ internal sealed class GetMiWorkQueryHandler(
 
         var entries = list
             .Where(value => value.IsActive || used.ContainsKey(value.Id))
-            .Select(value => new MiListEntryDto(value.Id, value.Name, value.IsActive, used.GetValueOrDefault(value.Id).Count))
+            .Select(value => new MiListEntryDto(
+                value.Id, labels.GetValueOrDefault(value.Id, value.Name), value.IsActive, used.GetValueOrDefault(value.Id).Count))
             .Concat(used
                 .Where(entry => !known.ContainsKey(entry.Key))
                 .Select(entry => new MiListEntryDto(entry.Key, entry.Value.Name ?? entry.Key.ToString(), false, entry.Value.Count)));

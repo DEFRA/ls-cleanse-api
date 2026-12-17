@@ -80,6 +80,7 @@ public static class CleanseCoreServiceCollectionExtensions
 
         AddCommand<AddCodedValueCommand, CodedValueDto, AddCodedValueCommandHandler>(services);
         AddCommand<SetCodedValueActiveCommand, CodedValueDto, SetCodedValueActiveCommandHandler>(services);
+        AddCommand<SetCodedValueCategoryCommand, CodedValueDto, SetCodedValueCategoryCommandHandler>(services);
 
         AddCommand<UpdateSettingsCommand, SettingsDto, UpdateSettingsCommandHandler>(services);
 

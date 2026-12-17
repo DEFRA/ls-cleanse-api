@@ -2,6 +2,7 @@ using System.Globalization;
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Queries.CodedValues;
 
 namespace Cleanse.Core.Queries.Holdings;
 
@@ -17,7 +18,8 @@ internal sealed class GetHoldingQueryHandler(
     IHoldingStore holdings,
     IHoldingActivityStore activity,
     IIssueHistoryStore history,
-    IAuditStore audit) : IQueryHandler<GetHoldingQuery, HoldingDetailDto>
+    IAuditStore audit,
+    ICodedValueStore codedValues) : IQueryHandler<GetHoldingQuery, HoldingDetailDto>
 {
     /// <summary>How much of each kind of record the page shows. A holding rarely has more.</summary>
     internal const int Limit = 200;
@@ -47,14 +49,24 @@ internal sealed class GetHoldingQueryHandler(
             .ToList();
         var events = new List<HoldingEventDto>();
 
-        foreach (var batch in (await activity.GetActionsAsync(key, Limit, cancellationToken)).GroupBy(action => action.BatchId))
+        // Named with the category they are in now, as the form offers them.
+        var recorded = await activity.GetActionsAsync(key, Limit, cancellationToken);
+        var labels = recorded.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await ActionTypeLabels.LoadAsync(codedValues, cancellationToken);
+        foreach (var batch in recorded.GroupBy(action => action.BatchId))
         {
             var first = batch.First();
             events.Add(Event(
                 HoldingEventKinds.ActionsRecorded,
                 first.CreatedAtUtc,
                 first.CreatedBy,
-                actions: [.. batch.Select(action => action.ActionTypeName).OrderBy(name => name, StringComparer.OrdinalIgnoreCase)]));
+                actions:
+                [
+                    .. batch
+                        .Select(action => labels.GetValueOrDefault(action.ActionTypeId, action.ActionTypeName))
+                        .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                ]));
         }
 
         var page = new PageRequest(1, Limit);

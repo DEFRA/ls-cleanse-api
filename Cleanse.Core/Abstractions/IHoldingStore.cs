@@ -56,7 +56,10 @@ public interface ICodedValueStore
     /// <summary>Every entry in the list, active or not, ordered by name.</summary>
     Task<IReadOnlyList<CodedValue>> ListAsync(CodedList list, CancellationToken cancellationToken = default);
 
-    /// <summary>Returns false, storing nothing, when the list already has an entry with the same name key.</summary>
+    /// <summary>
+    /// Returns false, storing nothing, when the list already has an entry with the same name key
+    /// in the same category, or with no category when the entry has none.
+    /// </summary>
     Task<bool> AddAsync(CodedValue value, CancellationToken cancellationToken = default);
 
     Task SaveAsync(CodedValue value, CancellationToken cancellationToken = default);
