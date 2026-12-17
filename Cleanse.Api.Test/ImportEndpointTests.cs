@@ -204,7 +204,9 @@ public class ImportEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         var holding = await (await client.GetAsync($"/v1/holdings?groupId={group}&cph={Uri.EscapeDataString(cph)}")).ReadJsonAsync();
         Assert.Equal("Bob Open", holding.GetProperty("assignedTo").GetString());
-        Assert.Equal("in-progress", holding.GetProperty("status").GetString());
+
+        // Cleanse retired In progress, so SPOL's comes in as To do.
+        Assert.Equal("todo", holding.GetProperty("status").GetString());
 
         var rejections = await (await client.GetAsync($"/v1/imports/{jobId}/rejections")).ReadJsonAsync();
         var conflict = Assert.Single(rejections.GetProperty("items").EnumerateArray(),

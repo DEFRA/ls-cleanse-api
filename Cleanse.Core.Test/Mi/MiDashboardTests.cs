@@ -276,15 +276,15 @@ public class MiDashboardTests
 
         await s.NightAsync(At(A), At(B));
         s.Clock.AdvanceDays(3);
-        await s.SetAsync(asAlice, A, WorkflowStatus.InProgress);
+        await s.SetAsync(asAlice, A, WorkflowStatus.Suppressed, until: s.Clock.GetUtcNow().AddDays(7));
         await s.SetAsync(asAlice, A, WorkflowStatus.Resolved);
         s.Clock.AdvanceDays(1);
         await s.SetAsync(asAlice, B, WorkflowStatus.Resolved);
 
         var work = await s.WorkAsync();
 
-        Assert.Contains(work.Transitions, t => (t.From, t.To, t.Count) == ("todo", "in-progress", 1));
-        Assert.Contains(work.Transitions, t => (t.From, t.To, t.Count) == ("in-progress", "resolved", 1));
+        Assert.Contains(work.Transitions, t => (t.From, t.To, t.Count) == ("todo", "suppressed", 1));
+        Assert.Contains(work.Transitions, t => (t.From, t.To, t.Count) == ("suppressed", "resolved", 1));
         Assert.Contains(work.Transitions, t => (t.From, t.To, t.Count) == ("todo", "resolved", 1));
         Assert.Equal(2, Assert.Single(work.TimeToOutcome.Bands, band => band.Band == "under-1-week").Resolved);
         Assert.Equal(3, work.TimeToOutcome.MedianDays);
@@ -299,16 +299,16 @@ public class MiDashboardTests
         var (_, asAlice) = await s.PersonAsync("Alice Smith");
 
         await s.NightAsync(At(A), At(B), At(C));
-        await s.SetAsync(asAlice, C, WorkflowStatus.InProgress);
+        await s.SetAsync(asAlice, C, WorkflowStatus.Suppressed, until: s.Clock.GetUtcNow().AddDays(7));
         s.Clock.AdvanceDays(1);
         await s.SetAsync(asAlice, A, WorkflowStatus.Resolved);
 
         var backlog = await s.BacklogAsync(MiScenario.Day(0), MiScenario.Day(1), "day");
 
-        Assert.Equal(["todo", "in-progress", "suppressed", "resolved", "nonactionable"], backlog.States);
-        Assert.Equal((2, 1, 0), (backlog.ByStatus[0].Counts["todo"], backlog.ByStatus[0].Counts["in-progress"], backlog.ByStatus[0].Counts["resolved"]));
-        Assert.Equal((1, 1, 1), (backlog.ByStatus[1].Counts["todo"], backlog.ByStatus[1].Counts["in-progress"], backlog.ByStatus[1].Counts["resolved"]));
-        Assert.Equal([3, 2], backlog.OpenOverTime);
+        Assert.Equal(["todo", "suppressed", "resolved", "nonactionable"], backlog.States);
+        Assert.Equal((2, 1, 0), (backlog.ByStatus[0].Counts["todo"], backlog.ByStatus[0].Counts["suppressed"], backlog.ByStatus[0].Counts["resolved"]));
+        Assert.Equal((1, 1, 1), (backlog.ByStatus[1].Counts["todo"], backlog.ByStatus[1].Counts["suppressed"], backlog.ByStatus[1].Counts["resolved"]));
+        Assert.Equal([2, 1], backlog.OpenOverTime);
     }
 
     [Fact]
@@ -372,7 +372,7 @@ public class MiDashboardTests
 
         var backlog = await s.BacklogAsync(unit: "holdings");
 
-        Assert.Equal(["todo", "in-progress", "suppressed", "closed"], backlog.States);
+        Assert.Equal(["todo", "suppressed", "closed"], backlog.States);
         Assert.Equal(2, backlog.ByStatus[^1].Counts["todo"]);
         Assert.Equal(2, backlog.OpenAtEnd);
         Assert.Empty(backlog.ByRule);
@@ -410,25 +410,29 @@ public class MiDashboardTests
     }
 
     [Fact]
-    public async Task An_in_progress_holding_nobody_has_touched_for_14_days_is_stalled()
+    public async Task An_assigned_holding_nobody_has_touched_for_14_days_is_stalled()
     {
         using var s = new MiScenario();
         var (alice, asAlice) = await s.PersonAsync("Alice Smith");
         var phoned = await s.Harness.AddCodedValueAsync(CodedList.ActionType, "Phoned the keeper");
 
-        await s.NightAsync(At(A), At(B));
-        await s.SetAsync(asAlice, A, WorkflowStatus.InProgress);
-        await s.SetAsync(asAlice, B, WorkflowStatus.InProgress);
+        await s.NightAsync(At(A), At(B), At(C), At(D));
         await s.AssignAsync(asAlice, A, alice);
+        await s.AssignAsync(asAlice, B, alice);
         s.Clock.AdvanceDays(5);
         await s.ActAsync(asAlice, B, phoned);
-        s.Clock.AdvanceDays(10);
+        await s.ActAsync(asAlice, C, phoned);
+        s.Clock.AdvanceDays(5);
+        await s.AssignAsync(asAlice, D, alice);
+        s.Clock.AdvanceDays(5);
 
         var backlog = await s.BacklogAsync();
 
+        // B was worked on, C has nobody to work on it, and D was only given to Alice 5 days ago.
         Assert.Equal(1, backlog.Stalled.Count);
         var stalled = Assert.Single(backlog.Stalled.Holdings);
         Assert.Equal((A, alice.Id, "Alice Smith"), (stalled.Cph, stalled.AssignedUserId!.Value, stalled.AssignedTo!));
+        Assert.Equal(MiScenario.Day(0), DateOnly.FromDateTime(stalled.IdleSinceUtc!.Value.UtcDateTime));
     }
 
     [Fact]
@@ -577,5 +581,32 @@ public class MiDashboardTests
         var work = await s.WorkAsync();
 
         Assert.Equal(1, work.Headline.CantResolve.Value);
+    }
+
+    [Fact]
+    public async Task In_progress_in_the_audit_trail_counts_as_to_do()
+    {
+        using var s = new MiScenario();
+        var (_, asAlice) = await s.PersonAsync("Alice Smith");
+        await s.NightAsync(At(A), At(B));
+        s.Clock.Advance(TimeSpan.FromHours(8));
+
+        // Put In progress the way people could before it was retired, then resolved from there.
+        var issue = TestData.LeftInProgress((await s.Harness.Issues.GetAsync(MiScenario.Id(A)))!);
+        await s.Harness.Issues.SaveAsync(issue, null);
+        var started = new IssueChange(AuditEventKind.IssueWorkflowStatusChanged,
+            [new AuditChange(nameof(Issue.WorkflowStatus), "todo", "in-progress")]);
+        await s.Harness.Audit.AppendAsync(AuditEntry.ForIssue(issue.Id, started, asAlice, s.Clock.GetUtcNow()));
+        s.Clock.AdvanceDays(1);
+        await s.SetAsync(asAlice, A, WorkflowStatus.Resolved);
+
+        var work = await s.WorkAsync();
+        var backlog = await s.BacklogAsync(MiScenario.Day(0), MiScenario.Day(1), "day");
+
+        var resolved = Assert.Single(work.Transitions);
+        Assert.Equal(("todo", "resolved", 1), (resolved.From, resolved.To, resolved.Count));
+        Assert.Equal(2, backlog.ByStatus[0].Counts["todo"]);
+        Assert.Equal([2, 1], backlog.OpenOverTime);
+        Assert.Equal(0, backlog.Status.Mismatches);
     }
 }

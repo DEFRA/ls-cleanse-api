@@ -79,7 +79,7 @@ public class SpolDatasetReaderTests
 
     [Theory]
     [InlineData("New", WorkflowStatus.Todo)]
-    [InlineData("In Progress", WorkflowStatus.InProgress)]
+    [InlineData("In Progress", WorkflowStatus.Todo)]
     [InlineData("Completed", WorkflowStatus.Resolved)]
     [InlineData("Unable to Action", WorkflowStatus.Nonactionable)]
     public void Source_statuses_map_onto_the_workflow_axis(string source, WorkflowStatus expected) =>

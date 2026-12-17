@@ -891,9 +891,9 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("has_active_issue");
 
-                    b.Property<DateTimeOffset?>("InProgressSinceUtc")
+                    b.Property<DateTimeOffset?>("IdleSinceUtc")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("in_progress_since_utc");
+                        .HasColumnName("idle_since_utc");
 
                     b.Property<DateTimeOffset?>("LastWorkedAtUtc")
                         .HasColumnType("timestamp with time zone")

@@ -217,7 +217,11 @@ public sealed record MiIssueState(
                           WorkflowStatus is WorkflowStatus.Todo or WorkflowStatus.InProgress;
 }
 
-/// <summary>A holding's state at the last refresh, worked out from its issues as everywhere else.</summary>
+/// <summary>
+/// A holding's state at the last refresh, worked out from its issues as everywhere else.
+/// <see cref="IdleSinceUtc"/> is set while it is open and assigned: since when nothing has been
+/// recorded against it, or since it opened or was assigned if that was later.
+/// </summary>
 public sealed record MiHoldingState(
     string GroupId,
     string Cph,
@@ -226,7 +230,7 @@ public sealed record MiHoldingState(
     int OpenIssues,
     DateTimeOffset? OldestOpenRaisedAtUtc,
     DateOnly? OldestOpenRaisedDay,
-    DateTimeOffset? InProgressSinceUtc,
+    DateTimeOffset? IdleSinceUtc,
     DateTimeOffset? LastWorkedAtUtc,
     Guid? AssignedUserId,
     string? AssigneeName)
@@ -298,7 +302,16 @@ public sealed record MiHistoryIssue(
     DateTimeOffset? DeactivatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
 
-public sealed record MiHistoryHolding(string Cph, Guid? AssignedUserId, string? AssignedTo, string? AssignedUserFullName);
+/// <summary>
+/// A holding's assignee now. Assignment is all a holding stores, so when it was last changed is
+/// when the holding was.
+/// </summary>
+public sealed record MiHistoryHolding(
+    string Cph,
+    Guid? AssignedUserId,
+    string? AssignedTo,
+    string? AssignedUserFullName,
+    DateTimeOffset? AssignmentChangedAtUtc = null);
 
 /// <summary>An action or a note recorded on a holding. <see cref="Order"/> breaks ties on time.</summary>
 public sealed record MiHistoryActivity(

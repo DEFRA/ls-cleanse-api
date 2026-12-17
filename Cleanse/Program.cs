@@ -3,6 +3,7 @@ using Cleanse;
 using Cleanse.Api;
 using Cleanse.Api.Diagnostics;
 using Cleanse.Api.Imports;
+using Cleanse.Api.Maintenance;
 using Cleanse.Api.Mi;
 using Cleanse.Api.V1;
 using Cleanse.Auth;
@@ -108,6 +109,8 @@ static void ConfigureServices(WebApplicationBuilder builder)
     {
         services.AddHostedService<MiRefreshService>();
     }
+
+    services.AddHostedService<RetireInProgressService>();
 
     ConfigureHeaderPropagation(services, configuration);
     ConfigureHttpClients(services);

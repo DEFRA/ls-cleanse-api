@@ -341,7 +341,7 @@ CREATE TABLE IF NOT EXISTS mi_holding_states (
     open_issues                INTEGER NOT NULL,
     oldest_open_raised_at_utc  TEXT        NULL,
     oldest_open_raised_day     TEXT        NULL,
-    in_progress_since_utc      TEXT        NULL,
+    idle_since_utc             TEXT        NULL,
     last_worked_at_utc         TEXT        NULL,
     assigned_user_id           TEXT        NULL,
     assignee_name              TEXT        NULL,

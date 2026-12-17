@@ -57,6 +57,7 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         await UpgradeHoldingWorkflowAsync(connection, upgradingToHoldings, cancellationToken);
         await UpgradeImportDatasetsAsync(connection, cancellationToken);
         await UpgradeRule04SettingsAsync(connection, cancellationToken);
+        await UpgradeMiHoldingStatesAsync(connection, cancellationToken);
     }
 
     private static async Task<bool> TableExistsAsync(
@@ -219,6 +220,20 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         }
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Mirrors the MiIdleSince migration: with In progress retired, a dashboard holding records how
+    /// long it has been idle instead. The next refresh rebuilds the summary, so nothing is copied.
+    /// </summary>
+    private static async Task UpgradeMiHoldingStatesAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        var columns = await ColumnsAsync(connection, null, "mi_holding_states", cancellationToken);
+        if (columns.Contains("in_progress_since_utc") && !columns.Contains("idle_since_utc"))
+        {
+            await ExecuteAsync(connection, null,
+                "ALTER TABLE mi_holding_states RENAME COLUMN in_progress_since_utc TO idle_since_utc", cancellationToken);
+        }
     }
 
     private static async Task<string?> DefaultOfAsync(

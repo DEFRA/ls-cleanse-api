@@ -33,7 +33,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
 
     private const string HoldingColumns =
         "group_id, cph, status, has_active_issue, open_issues, oldest_open_raised_at_utc, oldest_open_raised_day, " +
-        "in_progress_since_utc, last_worked_at_utc, assigned_user_id, assignee_name";
+        "idle_since_utc, last_worked_at_utc, assigned_user_id, assignee_name";
 
     private delegate MiEventCount ReadDimension(MiEventCount count, NpgsqlDataReader reader, int ordinal);
 
@@ -124,11 +124,12 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
 
         var holdings = new List<MiHistoryHolding>();
         await ReadAsync(connection, transaction, groupId, $"""
-            SELECT cph, assigned_user_id, assigned_to, assigned_user_full_name
+            SELECT cph, assigned_user_id, assigned_to, assigned_user_full_name, updated_at_utc
             FROM {Db.Holdings}
             WHERE group_id = @group
             """, reader => holdings.Add(new MiHistoryHolding(
-                reader.GetString(0), Value<Guid>(reader, 1), Text(reader, 2), Text(reader, 3))),
+                reader.GetString(0), Value<Guid>(reader, 1), Text(reader, 2), Text(reader, 3),
+                reader.GetFieldValue<DateTimeOffset>(4))),
             cancellationToken);
 
         var activity = new List<MiHistoryActivity>();
@@ -291,7 +292,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
                 await writer.WriteAsync(holding.OpenIssues, NpgsqlDbType.Integer, cancellationToken);
                 await ValueAsync(writer, holding.OldestOpenRaisedAtUtc?.ToUniversalTime(), NpgsqlDbType.TimestampTz, cancellationToken);
                 await ValueAsync(writer, holding.OldestOpenRaisedDay, NpgsqlDbType.Date, cancellationToken);
-                await ValueAsync(writer, holding.InProgressSinceUtc?.ToUniversalTime(), NpgsqlDbType.TimestampTz, cancellationToken);
+                await ValueAsync(writer, holding.IdleSinceUtc?.ToUniversalTime(), NpgsqlDbType.TimestampTz, cancellationToken);
                 await ValueAsync(writer, holding.LastWorkedAtUtc?.ToUniversalTime(), NpgsqlDbType.TimestampTz, cancellationToken);
                 await ValueAsync(writer, holding.AssignedUserId, NpgsqlDbType.Uuid, cancellationToken);
                 await TextAsync(writer, holding.AssigneeName, cancellationToken);
@@ -524,10 +525,8 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
         await using var command = new NpgsqlCommand(query.List == MiHoldingList.Stalled
             ? $"""
               SELECT {HoldingColumns} FROM {Db.MiHoldingStates}
-              WHERE group_id = @group AND status = @in_progress
-                AND in_progress_since_utc <= @before
-                AND (last_worked_at_utc IS NULL OR last_worked_at_utc <= @before)
-              ORDER BY coalesce(last_worked_at_utc, in_progress_since_utc), cph COLLATE "C"
+              WHERE group_id = @group AND status = @todo AND idle_since_utc <= @before
+              ORDER BY idle_since_utc, cph COLLATE "C"
               LIMIT @limit
               """
             : $"""

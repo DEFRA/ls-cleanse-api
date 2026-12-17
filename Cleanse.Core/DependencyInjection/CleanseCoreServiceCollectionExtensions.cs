@@ -69,6 +69,7 @@ public static class CleanseCoreServiceCollectionExtensions
         AddCommand<SuppressIssueCommand, IssueDto, SuppressIssueCommandHandler>(services);
         AddCommand<UnsuppressIssueCommand, IssueDto, UnsuppressIssueCommandHandler>(services);
         AddCommand<ExpireSuppressionsCommand, SuppressionExpiryResult, ExpireSuppressionsCommandHandler>(services);
+        AddCommand<RetireInProgressCommand, int, RetireInProgressCommandHandler>(services);
 
         AddCommand<AddIssueHistoryCommand, IssueHistoryEntryDto, AddIssueHistoryCommandHandler>(services);
 

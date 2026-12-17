@@ -33,11 +33,15 @@ Each issue has two independent statuses:
 | Status           | Set by           | Values                                                   |
 | ---------------- | ---------------- | -------------------------------------------------------- |
 | `IssueStatus`    | the rules engine | `Active`, `Inactive`                                     |
-| `WorkflowStatus` | caseworkers      | `Todo`, `InProgress`, `Suppressed`, `Resolved`, `Nonactionable` |
+| `WorkflowStatus` | caseworkers      | `Todo`, `Suppressed`, `Resolved`, `Nonactionable`, and the retired `InProgress` |
 
 `Nonactionable` is shown as "Can't resolve". It replaced `Ignored`, and the `0010` changelog turns
 existing Ignored issues into it. The two outcomes take a reason from an admin-maintained list:
 optional for `Resolved`, required for `Nonactionable`.
+
+`InProgress` is retired. Nothing can move an issue to it, SPOL's "In progress" is imported as To
+do, and when the service starts it moves any issue still In progress to To do, auditing each move.
+The audit trail keeps the old entries, and the MI dashboard counts them as To do.
 
 An issue is identified by the rule and the holding (CPH) it concerns, so the same discrepancy
 detected again on a later night updates the same record: its notes, workflow status and history
@@ -49,10 +53,12 @@ notes and recorded actions; its status is worked out from its active issues when
 
 | Holding status | When                                                  |
 | -------------- | ----------------------------------------------------- |
-| `in-progress`  | An active issue is In progress.                       |
-| `todo`         | An active issue is To do, and none is In progress.    |
+| `todo`         | An active issue is To do.                             |
 | `suppressed`   | No active issue is open, and at least one is suppressed. |
 | `closed`       | No active issue is open or suppressed.                |
+
+An active issue still In progress makes its holding `in-progress`, until the start-up sweep has
+moved it to To do.
 
 Every change to an issue is recorded in an append-only audit trail with before and after values,
 and so is every change to a holding's assignee, to the admin lists and to the settings. Case work
@@ -255,7 +261,9 @@ where the history starts. `interval` is `day`, `week` (from Monday) or `month`. 
 than 400 points, is a `400` that says why, and a group other than the configured one is a `404`.
 Only changes people made in Cleanse count as work: changes from the rules, SPOL and suppressions
 ending are not anyone's work, though they move the backlog. The work figures name people, so only
-the front-end may read them or ask for a rebuild.
+the front-end may read them or ask for a rebuild. A holding is stalled when it is To do and assigned,
+and nothing has been recorded against it for 14 days, counted from when it was assigned or opened if
+that was later.
 
 Every refresh rebuilds the whole summary in Cleanse.Core, the same way in every store, when a cheap
 fingerprint of the history has changed, and at least once a day. The summary is replaced in one

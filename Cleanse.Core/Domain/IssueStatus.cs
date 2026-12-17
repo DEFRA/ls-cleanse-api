@@ -17,6 +17,11 @@ public enum IssueStatus
 public enum WorkflowStatus
 {
     Todo,
+
+    /// <summary>
+    /// Retired: nothing can move an issue here, and those that were here were moved to To do. Kept
+    /// because the audit log still names it, and the dashboard counts it as To do.
+    /// </summary>
     InProgress,
     Suppressed,
     Resolved,

@@ -427,7 +427,7 @@ internal sealed class MiHoldingStateRow
 
     public DateOnly? OldestOpenRaisedDay { get; set; }
 
-    public DateTimeOffset? InProgressSinceUtc { get; set; }
+    public DateTimeOffset? IdleSinceUtc { get; set; }
 
     public DateTimeOffset? LastWorkedAtUtc { get; set; }
 

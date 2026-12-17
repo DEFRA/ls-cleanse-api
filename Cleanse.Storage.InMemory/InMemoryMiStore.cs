@@ -81,7 +81,7 @@ public sealed class InMemoryMiStore(
                 row.UpdatedAtUtc))],
             facts,
             [.. holdings.Snapshot(groupId).Select(h => new MiHistoryHolding(
-                h.Cph, h.AssignedUserId, h.AssignedTo, h.AssignedUserFullName))],
+                h.Cph, h.AssignedUserId, h.AssignedTo, h.AssignedUserFullName, h.UpdatedAtUtc))],
             recorded,
             runs.FirstStartedAt(groupId)));
     }
@@ -207,7 +207,7 @@ public sealed class InMemoryMiStore(
         {
             MiHoldingList.Stalled => all
                 .Where(holding => IsStalled(holding, query.Before))
-                .OrderBy(holding => holding.LastWorkedAtUtc ?? holding.InProgressSinceUtc)
+                .OrderBy(holding => holding.IdleSinceUtc)
                 .ThenBy(holding => holding.Cph, StringComparer.Ordinal),
             _ => all
                 .Where(holding => holding.IsOpen && holding.OldestOpenRaisedAtUtc is not null)
@@ -219,12 +219,11 @@ public sealed class InMemoryMiStore(
         return Task.FromResult(found);
     }
 
-    /// <summary>In progress since before the cut-off, and not worked on since it either.</summary>
+    /// <summary>To do, and assigned with nothing recorded against it since before the cut-off.</summary>
     internal static bool IsStalled(MiHoldingState holding, DateTimeOffset? before) =>
-        holding.Status == HoldingStatus.InProgress &&
+        holding.Status == HoldingStatus.Todo &&
         before is { } cutOff &&
-        holding.InProgressSinceUtc is { } since && since <= cutOff &&
-        (holding.LastWorkedAtUtc is null || holding.LastWorkedAtUtc <= cutOff);
+        holding.IdleSinceUtc is { } since && since <= cutOff;
 
     private MiSummary? Summary(string groupId)
     {

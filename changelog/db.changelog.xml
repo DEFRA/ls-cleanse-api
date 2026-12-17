@@ -162,4 +162,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0017-mi-idle-since" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>In progress is retired, so a dashboard holding records how long it has been idle rather than in progress. The next refresh rebuilds the summary.</comment>
+        <sqlFile path="sql/0017_mi_idle_since.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

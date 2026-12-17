@@ -14,7 +14,7 @@ namespace Cleanse.Core.Domain.Mi;
 public static class MiProjector
 {
     /// <summary>Bump when the way the summary is worked out changes, so every group is rebuilt.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static MiSummary Build(
         MiHistory history,
@@ -26,6 +26,10 @@ public static class MiProjector
         ArgumentNullException.ThrowIfNull(people);
         return new Replay(history, people).Run(lastResetAtUtc, now);
     }
+
+    /// <summary>In progress was retired into To do, so it counts as To do, in the past too.</summary>
+    private static WorkflowStatus Counted(WorkflowStatus status) =>
+        status == WorkflowStatus.InProgress ? WorkflowStatus.Todo : status;
 
     /// <summary>
     /// Also the order of things that happen at the same instant: an issue exists before anything
@@ -83,7 +87,8 @@ public static class MiProjector
 
         public bool HasActive { get; set; }
 
-        public DateTimeOffset? InProgressSince { get; set; }
+        /// <summary>When it last became open. Null while it is not.</summary>
+        public DateTimeOffset? OpenSince { get; set; }
 
         public DateTimeOffset? LastWorkedAt { get; set; }
 
@@ -275,7 +280,7 @@ public static class MiProjector
                 _ => MiSource.Cleanse
             };
 
-            var to = fact.WorkflowTo ?? issue.Workflow;
+            var to = Counted(fact.WorkflowTo ?? issue.Workflow);
             var (reasonId, reasonName) = fact.ReasonChanged
                 ? (fact.ReasonId, fact.ReasonName)
                 : to.IsOutcome() && to == issue.Workflow ? (issue.ReasonId, issue.ReasonName) : (null, null);
@@ -407,13 +412,13 @@ public static class MiProjector
 
             Add(day, MiUnit.Holding, string.Empty, MiNames.ToStatusWire(hasActive), status.ToWire(), +1);
 
-            if (status != HoldingStatus.InProgress)
+            if (!isOpen)
             {
-                holding.InProgressSince = null;
+                holding.OpenSince = null;
             }
-            else if (!holding.Exists || holding.Status != HoldingStatus.InProgress)
+            else if (!wasOpen)
             {
-                holding.InProgressSince = at;
+                holding.OpenSince = at;
             }
 
             holding.Exists = true;
@@ -430,7 +435,8 @@ public static class MiProjector
             foreach (var issue in _issues.Values.Where(issue => issue.Exists))
             {
                 var row = issue.Row;
-                if (issue.Status == row.Status && issue.Workflow == row.WorkflowStatus && issue.ReasonId == row.ReasonId)
+                var workflowNow = Counted(row.WorkflowStatus);
+                if (issue.Status == row.Status && issue.Workflow == workflowNow && issue.ReasonId == row.ReasonId)
                 {
                     continue;
                 }
@@ -439,7 +445,7 @@ public static class MiProjector
                 var at = row.UpdatedAtUtc > issue.LastChangedAt ? row.UpdatedAtUtc : issue.LastChangedAt;
                 issue.ReasonId = row.ReasonId;
                 issue.ReasonName = row.ReasonName;
-                if (issue.Status == row.Status && issue.Workflow == row.WorkflowStatus)
+                if (issue.Status == row.Status && issue.Workflow == workflowNow)
                 {
                     continue;
                 }
@@ -447,7 +453,7 @@ public static class MiProjector
                 var wasOpen = issue.IsOpen;
                 var (status, workflow) = (issue.Status, issue.Workflow);
                 issue.Status = row.Status;
-                issue.Workflow = row.WorkflowStatus;
+                issue.Workflow = workflowNow;
                 issue.LastChangedAt = at;
 
                 MiOpenChange? change = wasOpen == issue.IsOpen ? null : MiOpenChange.Correction;
@@ -532,6 +538,8 @@ public static class MiProjector
             var assigneeName = assignment?.AssignedUserId is { } userId && people.TryGetValue(userId, out var name)
                 ? name
                 : assignment?.AssignedUserFullName ?? assignment?.AssignedTo;
+            var assigned = assignment is not null &&
+                           (assignment.AssignedUserId is not null || !string.IsNullOrWhiteSpace(assignment.AssignedTo));
 
             return new MiHoldingState(
                 history.GroupId,
@@ -541,10 +549,19 @@ public static class MiProjector
                 open.Count,
                 oldest,
                 oldest is { } at ? MiCalendar.UkDay(at) : null,
-                holding.InProgressSince,
+                assigned ? IdleSince(holding, assignment!) : null,
                 holding.LastWorkedAt,
                 assignment?.AssignedUserId,
                 string.IsNullOrWhiteSpace(assigneeName) ? null : assigneeName);
         }
+
+        /// <summary>
+        /// Since when an open holding has been with its assignee and had nothing recorded against
+        /// it: the latest of when it opened, when it was assigned and when anything was last done.
+        /// </summary>
+        private static DateTimeOffset? IdleSince(HoldingSim holding, MiHistoryHolding assignment) =>
+            holding.OpenSince is { } opened
+                ? new[] { opened, assignment.AssignmentChangedAtUtc ?? opened, holding.LastWorkedAt ?? opened }.Max()
+                : null;
     }
 }
