@@ -123,13 +123,19 @@ public sealed class PostgresDataResetTests(PostgresFixture fixture) : IAsyncLife
     }
 
     [Fact]
-    public async Task A_full_reset_keeps_the_settings_and_their_audit()
+    public async Task A_full_reset_keeps_the_settings_and_the_audit_of_settings_and_users()
     {
         await SeedAsync(TestData.Group, "run-1", "a");
         await new PostgresSettingsStore(_harness.NewContext()).SaveAsync(new ServiceSettings(7));
         await Audit.AppendAsync(AuditEntry.ForSetting(
             ServiceSettings.MinimumIssueAgeDaysName,
             new IssueChange(AuditEventKind.SettingChanged, [new AuditChange("MinimumIssueAgeDays", "14", "7")]),
+            TestData.Alice,
+            TestData.Night1));
+        var user = Guid.NewGuid();
+        await Audit.AppendAsync(AuditEntry.ForUser(
+            user,
+            new IssueChange(AuditEventKind.UserAssignableChanged, [new AuditChange("IsAssignable", "True", "False")]),
             TestData.Alice,
             TestData.Night1));
 
@@ -139,6 +145,7 @@ public sealed class PostgresDataResetTests(PostgresFixture fixture) : IAsyncLife
         Assert.Equal(new ServiceSettings(7), await new PostgresSettingsStore(_harness.NewContext()).GetAsync());
         var subject = AuditSubjects.Setting(ServiceSettings.MinimumIssueAgeDaysName);
         Assert.Equal(1, (await Audit.GetForSubjectAsync(subject, PageRequest.Default)).TotalCount);
+        Assert.Equal(1, (await Audit.GetForSubjectAsync(AuditSubjects.User(user), PageRequest.Default)).TotalCount);
     }
 
     [Fact]

@@ -33,11 +33,15 @@ Each issue has two independent statuses:
 | Status           | Set by           | Values                                                   |
 | ---------------- | ---------------- | -------------------------------------------------------- |
 | `IssueStatus`    | the rules engine | `Active`, `Inactive`                                     |
-| `WorkflowStatus` | caseworkers      | `Todo`, `InProgress`, `Suppressed`, `Resolved`, `Nonactionable` |
+| `WorkflowStatus` | caseworkers      | `Todo`, `Suppressed`, `Resolved`, `Nonactionable`, and the retired `InProgress` |
 
 `Nonactionable` is shown as "Can't resolve". It replaced `Ignored`, and the `0010` changelog turns
 existing Ignored issues into it. The two outcomes take a reason from an admin-maintained list:
 optional for `Resolved`, required for `Nonactionable`.
+
+`InProgress` is retired. Nothing can move an issue to it, SPOL's "In progress" is imported as To
+do, and when the service starts it moves any issue still In progress to To do, auditing each move.
+The audit trail keeps the old entries, and the MI dashboard counts them as To do.
 
 An issue is identified by the rule and the holding (CPH) it concerns, so the same discrepancy
 detected again on a later night updates the same record: its notes, workflow status and history
@@ -49,10 +53,12 @@ notes and recorded actions; its status is worked out from its active issues when
 
 | Holding status | When                                                  |
 | -------------- | ----------------------------------------------------- |
-| `in-progress`  | An active issue is In progress.                       |
-| `todo`         | An active issue is To do, and none is In progress.    |
+| `todo`         | An active issue is To do.                             |
 | `suppressed`   | No active issue is open, and at least one is suppressed. |
 | `closed`       | No active issue is open or suppressed.                |
+
+An active issue still In progress makes its holding `in-progress`, until the start-up sweep has
+moved it to To do.
 
 Every change to an issue is recorded in an append-only audit trail with before and after values,
 and so is every change to a holding's assignee, to the admin lists and to the settings. Case work
@@ -151,7 +157,7 @@ A CPH contains slashes, so it is passed in the query string or the body, never t
 | Method | Route                          | Purpose                                                                                                   |
 | ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `GET`  | `/v1/holdings?groupId&cph`     | Every issue at the CPH, open first, with the holding's status, assignee, notes and history.              |
-| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. SPOL imports then leave the assignment alone.       |
+| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. SPOL imports then leave the assignment alone. Someone who can't be assigned holdings is refused, unless the holding is already theirs. |
 | `POST` | `/v1/holdings/notes`           | Add a note. Notes are never edited or removed.                                                           |
 | `POST` | `/v1/holdings/actions`         | Record one or more actions, of types from the `action-types` list, with an optional note.               |
 | `POST` | `/v1/holdings/workflow-status` | Give several of the holding's issues one new status, all or none, with a reason, end date and note as needed. |
@@ -163,14 +169,18 @@ with `403` or `400`. Without it, changes are recorded against the calling servic
 
 ### Lists
 
-The admin-maintained lists are `action-types`, `resolved-reasons` and `cant-resolve-reasons`.
-Entries are added and switched on or off, never renamed or deleted, and a reset keeps them.
+The admin-maintained lists are `action-types`, `resolved-reasons`, `cant-resolve-reasons` and
+`action-categories`. Entries are added and switched on or off, never renamed or deleted, and a reset
+keeps them. An action type may sit in an action category, such as Email, and its name need only be
+unique there, so "SAM record correct - NFA" can be in several. Recorded actions are named with their
+category, as "Email: SAM record correct - NFA", in a holding's history and on the MI dashboard.
 
 | Method | Route                            | Purpose                                                             |
 | ------ | -------------------------------- | ------------------------------------------------------------------- |
-| `GET`  | `/v1/lists/{list}`               | Every entry, ordered by name. `activeOnly=true` leaves out those switched off. |
-| `POST` | `/v1/lists/{list}`               | Add an entry. `409` if the list already has that name.             |
+| `GET`  | `/v1/lists/{list}`               | Every entry, ordered by name. `activeOnly=true` leaves out those switched off, and action types whose category is switched off. |
+| `POST` | `/v1/lists/{list}`               | Add an entry, an action type with an optional `categoryId`. `409` if the list, or the category, already has that name. |
 | `PUT`  | `/v1/lists/{list}/{id}/active`   | Switch an entry on or off.                                          |
+| `PUT`  | `/v1/lists/action-types/{id}/category` | Move an action type to a category that is switched on, or out of one with `null`. |
 
 Only the front-end may change the lists; it decides who is an admin.
 
@@ -215,7 +225,8 @@ Nothing can be loaded while the dataset is being processed.
 Processing first adds everyone in Assigned to who has an email address and is not yet a user, named
 as SharePoint names them, then applies the rows as the file upload did: workflow status, SPOL notes,
 priority, date received, contact dates as history, and the holding's assignee, matched by email and
-then by name. Only the front-end may call these endpoints. Datasets hold keepers' contact details,
+then by name. A holding SPOL gives to someone who can't be assigned holdings is left unassigned,
+with a warning. Only the front-end may call these endpoints. Datasets hold keepers' contact details,
 so delete one once it has been processed. A reset keeps datasets, and deletes their import jobs.
 
 ### Runs and rules
@@ -254,7 +265,9 @@ where the history starts. `interval` is `day`, `week` (from Monday) or `month`. 
 than 400 points, is a `400` that says why, and a group other than the configured one is a `404`.
 Only changes people made in Cleanse count as work: changes from the rules, SPOL and suppressions
 ending are not anyone's work, though they move the backlog. The work figures name people, so only
-the front-end may read them or ask for a rebuild.
+the front-end may read them or ask for a rebuild. A holding is stalled when it is To do and assigned,
+and nothing has been recorded against it for 14 days, counted from when it was assigned or opened if
+that was later.
 
 Every refresh rebuilds the whole summary in Cleanse.Core, the same way in every store, when a cheap
 fingerprint of the history has changed, and at least once a day. The summary is replaced in one
@@ -268,8 +281,13 @@ everything else.
 | ------ | -------------------- | -------------------------------------------------------------------------------------------- |
 | `POST` | `/v1/users/logins`   | Record that someone has signed in to the front-end. A first sign-in claims the user added for their email address. |
 | `POST` | `/v1/users`          | Add people by email address before they sign in, so holdings can be assigned to them.    |
-| `GET`  | `/v1/users`          | Everyone Cleanse knows about, signed in or not, paged and ordered by name.                  |
+| `GET`  | `/v1/users`          | Everyone Cleanse knows about, signed in or not, paged and ordered by name, with whether holdings can be assigned to them. |
+| `PUT`  | `/v1/users/{id}/assignable` | Say whether holdings can be assigned to someone, `{ "isAssignable": false }` for an admin who does no casework. Audited. |
 | `GET`  | `/v1/diagnostics`    | Dependency checks, issue counts and build information, for the front-end's status page.      |
+
+Everyone can be assigned holdings until an admin says otherwise, and signing in never changes it.
+Switching it off changes nothing else: what someone may do is decided by their Entra role, and
+holdings already theirs stay so until someone reassigns them.
 
 ## Requirements
 

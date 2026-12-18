@@ -279,7 +279,7 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
 
 internal sealed class SqliteCodedValueStore(CleanseSqliteDatabase database) : ICodedValueStore
 {
-    private const string Columns = "id, list, name, is_active, created_at_utc, updated_at_utc";
+    private const string Columns = "id, list, name, is_active, created_at_utc, updated_at_utc, category_id";
 
     public async Task<CodedValue?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -351,10 +351,11 @@ internal sealed class SqliteCodedValueStore(CleanseSqliteDatabase database) : IC
 
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        // ux_coded_values_list_category_name is on an expression, so the conflict is left untargeted.
         command.CommandText = $"""
             INSERT INTO coded_values ({Columns}, name_key)
-            VALUES ($id, $list, $name, $is_active, $created_at_utc, $updated_at_utc, $name_key)
-            ON CONFLICT (list, name_key) DO NOTHING
+            VALUES ($id, $list, $name, $is_active, $created_at_utc, $updated_at_utc, $category_id, $name_key)
+            ON CONFLICT DO NOTHING
             """;
         Bind(command, snapshot);
 
@@ -370,9 +371,10 @@ internal sealed class SqliteCodedValueStore(CleanseSqliteDatabase database) : IC
         await using var command = connection.CreateCommand();
         command.CommandText = $"""
             INSERT INTO coded_values ({Columns}, name_key)
-            VALUES ($id, $list, $name, $is_active, $created_at_utc, $updated_at_utc, $name_key)
+            VALUES ($id, $list, $name, $is_active, $created_at_utc, $updated_at_utc, $category_id, $name_key)
             ON CONFLICT (id) DO UPDATE SET
                 is_active = excluded.is_active,
+                category_id = excluded.category_id,
                 updated_at_utc = excluded.updated_at_utc
             """;
         Bind(command, snapshot);
@@ -389,6 +391,7 @@ internal sealed class SqliteCodedValueStore(CleanseSqliteDatabase database) : IC
         command.Bind("$is_active", snapshot.IsActive ? 1 : 0);
         command.Bind("$created_at_utc", snapshot.CreatedAtUtc.ToText());
         command.Bind("$updated_at_utc", snapshot.UpdatedAtUtc.ToText());
+        command.Bind("$category_id", snapshot.CategoryId?.ToString());
     }
 
     private static CodedValue Read(SqliteDataReader reader) => CodedValue.FromSnapshot(new CodedValueSnapshot(
@@ -399,5 +402,6 @@ internal sealed class SqliteCodedValueStore(CleanseSqliteDatabase database) : IC
         reader.GetString(2),
         reader.GetInt64(3) != 0,
         SqliteMappings.ToTimestamp(reader.GetString(4)),
-        SqliteMappings.ToTimestamp(reader.GetString(5))));
+        SqliteMappings.ToTimestamp(reader.GetString(5)),
+        reader.IsDBNull(6) ? null : Guid.Parse(reader.GetString(6))));
 }

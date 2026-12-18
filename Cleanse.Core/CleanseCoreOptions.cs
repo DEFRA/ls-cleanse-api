@@ -16,7 +16,7 @@ public sealed class CleanseCoreOptions
     /// <summary>Figures no refresh has confirmed for this long are reported as stale.</summary>
     public TimeSpan MiStaleAfter { get; set; } = TimeSpan.FromMinutes(15);
 
-    /// <summary>An In progress holding nobody has worked on for this many days counts as stalled.</summary>
+    /// <summary>An assigned To do holding with nothing recorded against it for this many days counts as stalled.</summary>
     public int MiStalledAfterDays { get; set; } = 14;
 
     internal void Validate()

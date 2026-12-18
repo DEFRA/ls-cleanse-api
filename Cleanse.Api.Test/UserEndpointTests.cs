@@ -301,6 +301,35 @@ public sealed class UserEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
     }
 
     [Fact]
+    public async Task An_admin_says_who_can_be_assigned_and_assigning_anyone_else_is_refused()
+    {
+        using var client = factory.CreateAuthenticatedClient();
+        var user = (await (await client.PostAsJsonAsync("/v1/users/logins", Login()))
+            .Content.ReadFromJsonAsync<UserDto>())!;
+        Assert.True(user.IsAssignable);
+        var route = $"/v1/users/{user.Id}/assignable";
+
+        var off = await client.PutAsJsonAsync(route, new { isAssignable = false });
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.False((await off.Content.ReadFromJsonAsync<UserDto>())!.IsAssignable);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(route, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PutAsJsonAsync($"/v1/users/{Guid.NewGuid()}/assignable", new { isAssignable = false })).StatusCode);
+
+        var suffix = Guid.NewGuid().ToString("N");
+        var group = $"assignable-{suffix}";
+        await ResetSeed.RunAsync(client, group, suffix);
+        var assignment = new { groupId = group, cph = $"{suffix}-a", userId = user.Id };
+        var refused = await client.PutAsJsonAsync("/v1/holdings/assignee", assignment);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal("user.not_assignable", (await refused.ReadJsonAsync()).GetProperty("code").GetString());
+
+        Assert.True((await (await client.PutAsJsonAsync(route, new { isAssignable = true }))
+            .Content.ReadFromJsonAsync<UserDto>())!.IsAssignable);
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/v1/holdings/assignee", assignment)).StatusCode);
+    }
+
+    [Fact]
     public async Task Openapi_describes_the_user_endpoints_and_stable_assignment()
     {
         var doc = await (await factory.CreateClient().GetAsync("/v1/openapi.json")).ReadJsonAsync();
@@ -308,6 +337,7 @@ public sealed class UserEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.True(paths.GetProperty("/v1/users/logins").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/v1/users").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/v1/users").TryGetProperty("post", out _));
+        Assert.True(paths.GetProperty("/v1/users/{id}/assignable").TryGetProperty("put", out _));
         Assert.Contains("assignedUserId", doc.GetRawText());
     }
 }

@@ -78,7 +78,7 @@ public abstract class MiStoreContractTests
                 FixedInSam, "Fixed in SAM", At.AddDays(-5), Day1.AddDays(-5), At)
         ],
         [
-            new MiHoldingState(group, Cph1, HoldingStatus.InProgress, true, 2, At.AddDays(-20), Day1.AddDays(-20),
+            new MiHoldingState(group, Cph1, HoldingStatus.Todo, true, 2, At.AddDays(-20), Day1.AddDays(-20),
                 At.AddDays(-19), null, Alice, "Alice Smith"),
             new MiHoldingState(group, Cph2, HoldingStatus.Closed, false, 0, null, null, null, At, null, null),
             new MiHoldingState(group, "01/001/0003", HoldingStatus.Todo, true, 1, At.AddDays(-2), Day1.AddDays(-2),
@@ -267,7 +267,7 @@ public abstract class MiStoreContractTests
 
         var counts = await store.CountHoldingStatesAsync(Group);
         Assert.Equal(3, counts.Sum(c => c.Count));
-        Assert.Contains(counts, c => c == new MiHoldingStateCount(HoldingStatus.InProgress, true, Alice, Day1.AddDays(-20), 1));
+        Assert.Contains(counts, c => c == new MiHoldingStateCount(HoldingStatus.Todo, true, Alice, Day1.AddDays(-20), 1));
         Assert.Contains(counts, c => c == new MiHoldingStateCount(HoldingStatus.Closed, false, null, null, 1));
 
         var oldest = await store.ListHoldingStatesAsync(new MiHoldingListQuery(Group, MiHoldingList.OldestOpen, 10));

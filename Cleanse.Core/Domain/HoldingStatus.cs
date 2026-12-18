@@ -9,7 +9,7 @@ public enum HoldingStatus
     /// <summary>An active issue is To do, and none is In progress.</summary>
     Todo,
 
-    /// <summary>An active issue is In progress.</summary>
+    /// <summary>An active issue is In progress. Retired with that status, so no holding is left in it.</summary>
     InProgress,
 
     /// <summary>No active issue is open, and at least one is suppressed.</summary>

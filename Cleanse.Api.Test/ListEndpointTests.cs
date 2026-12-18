@@ -83,6 +83,36 @@ public sealed class ListEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
     }
 
     [Fact]
+    public async Task Action_types_go_in_categories_that_can_be_switched_off()
+    {
+        using var client = factory.CreateAuthenticatedClient();
+        var suffix = Guid.NewGuid().ToString("N");
+        var category = await (await client.PostJsonAsync("/v1/lists/action-categories", new { name = $"Email {suffix}" }))
+            .ReadJsonAsync();
+        var categoryId = category.GetProperty("id").GetGuid();
+        Assert.Equal("action-categories", category.GetProperty("list").GetString());
+
+        var name = $"SAM record correct {suffix}";
+        var added = await client.PostJsonAsync("/v1/lists/action-types", new { name, categoryId });
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var typeId = (await added.ReadJsonAsync()).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, (await client.PostJsonAsync("/v1/lists/action-types", new { name })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PostJsonAsync("/v1/lists/action-types", new { name, categoryId })).StatusCode);
+
+        // Out of its category, it would have the same name as the one with none.
+        Assert.Equal(HttpStatusCode.Conflict,
+            (await client.PutJsonAsync($"/v1/lists/action-types/{typeId}/category", new { categoryId = (Guid?)null })).StatusCode);
+
+        await client.PutJsonAsync($"/v1/lists/action-categories/{categoryId}/active", new { isActive = false });
+        var offered = await (await client.GetAsync("/v1/lists/action-types?activeOnly=true")).ReadJsonAsync();
+        Assert.DoesNotContain(offered.EnumerateArray(), entry => entry.GetProperty("id").GetGuid() == typeId);
+        var all = await (await client.GetAsync("/v1/lists/action-types")).ReadJsonAsync();
+        Assert.Equal(categoryId,
+            Assert.Single(all.EnumerateArray(), entry => entry.GetProperty("id").GetGuid() == typeId).GetProperty("categoryId").GetGuid());
+    }
+
+    [Fact]
     public async Task Only_the_front_end_may_change_the_lists()
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>

@@ -25,6 +25,9 @@ public static class ErrorCodes
     public const string CodedValueNotFound = "coded_value.not_found";
     public const string CodedValueDuplicateName = "coded_value.duplicate_name";
 
+    public const string UserNotFound = "user.not_found";
+    public const string UserNotAssignable = "user.not_assignable";
+
     public const string ActingUserNotAllowed = "auth.acting_user_not_allowed";
 
     public const string RunNotFound = "run.not_found";
@@ -91,8 +94,16 @@ public static class DomainErrors
     public static DomainError CodedValueNotFound(Guid id) =>
         new(ErrorCodes.CodedValueNotFound, $"No list entry has id '{id}'.", id.ToString());
 
-    public static DomainError CodedValueDuplicateName(string list, string name) =>
-        new(ErrorCodes.CodedValueDuplicateName, $"The {list} list already has an entry called '{name}'.");
+    public static DomainError CodedValueDuplicateName(string list, string name, string? category = null) =>
+        new(ErrorCodes.CodedValueDuplicateName, category is null
+            ? $"The {list} list already has an entry called '{name}'."
+            : $"The category '{category}' already has an action type called '{name}'.");
+
+    public static DomainError UserNotFound(Guid id) =>
+        new(ErrorCodes.UserNotFound, $"No user has id '{id}'.", id.ToString());
+
+    public static DomainError UserNotAssignable(Guid id, string fullName) =>
+        new(ErrorCodes.UserNotAssignable, $"{fullName} can't be assigned holdings.", id.ToString());
 
     public static DomainError ActingUserNotAllowed() =>
         new(ErrorCodes.ActingUserNotAllowed, "This caller may not act on behalf of a user.");

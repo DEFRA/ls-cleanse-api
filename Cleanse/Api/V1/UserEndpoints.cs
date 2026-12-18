@@ -1,5 +1,7 @@
+using Cleanse.Api.Contracts;
 using Cleanse.Auth;
 using Cleanse.Core.Abstractions;
+using Cleanse.Core.Commands.Users;
 using Cleanse.Core.Contracts;
 
 namespace Cleanse.Api.V1;
@@ -36,6 +38,16 @@ public static class UserEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapPut("/{id:guid}/assignable", SetAssignable)
+            .WithName("SetUserAssignable")
+            .WithSummary("Say whether holdings can be assigned to someone.")
+            .WithDescription("Switched off for people who should not be given casework, such as admins. It changes nothing else they can do, and holdings already theirs stay so; they just can't be chosen. Send x-cleanse-user-id to record the admin who changed it.")
+            .Produces<UserDto>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return group;
     }
 
@@ -67,6 +79,24 @@ public static class UserEndpoints
         }
 
         var result = await directory.SearchAsync(new PageRequest(number, pageSize), cancellationToken);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> SetAssignable(
+        Guid id,
+        SetUserAssignableRequest request,
+        HttpContext context,
+        ICleanseDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var actor = await ActingUser.ResolveAsync(context, cancellationToken);
+        if (actor.IsFailure)
+        {
+            return actor.Error.ToProblem();
+        }
+
+        var result = await dispatcher.SendAsync(
+            new SetUserAssignableCommand(id, request.IsAssignable!.Value, actor.Value), cancellationToken);
         return result.ToHttpResult();
     }
 }

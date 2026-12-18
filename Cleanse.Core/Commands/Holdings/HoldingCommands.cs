@@ -7,7 +7,10 @@ using Cleanse.Core.Queries.Issues;
 
 namespace Cleanse.Core.Commands.Holdings;
 
-/// <summary>Assigns a holding to a known user, or with a null user unassigns it.</summary>
+/// <summary>
+/// Assigns a holding to a known user who can be assigned holdings, or with a null user unassigns
+/// it. Its current assignee is accepted even if they no longer can be, so saving the form unchanged works.
+/// </summary>
 public sealed record AssignHoldingCommand(
     HoldingKey Holding,
     Guid? UserId,
@@ -50,6 +53,11 @@ internal sealed class AssignHoldingCommandHandler(
         if (command.ExpectedVersion is { } expected && expected != loaded)
         {
             return DomainErrors.HoldingConcurrencyConflict(key.Cph, expected, loaded);
+        }
+
+        if (user is { IsAssignable: false } && holding.AssignedUserId != user.Id)
+        {
+            return DomainErrors.UserNotAssignable(user.Id, user.FullName);
         }
 
         var change = holding.AssignKnownUser(user, now);
@@ -137,6 +145,12 @@ internal sealed class RecordHoldingActionsCommandHandler(
         }
 
         var types = (await codedValues.GetManyAsync(ids, cancellationToken)).ToDictionary(type => type.Id);
+        var categories = (await codedValues.GetManyAsync(
+                [.. types.Values.Select(type => type.CategoryId).OfType<Guid>().Distinct()], cancellationToken))
+            .ToDictionary(category => category.Id);
+        CodedValue? CategoryOf(CodedValue type) =>
+            type.CategoryId is { } categoryId ? categories.GetValueOrDefault(categoryId) : null;
+
         foreach (var id in ids)
         {
             if (!types.TryGetValue(id, out var type) || type.List != CodedList.ActionType)
@@ -144,16 +158,21 @@ internal sealed class RecordHoldingActionsCommandHandler(
                 return DomainErrors.Validation($"'{id}' is not an action type.");
             }
 
-            if (!type.IsActive)
+            // Switching a category off stops offering every action type in it.
+            if (!type.IsActive || CategoryOf(type) is { IsActive: false })
             {
-                return DomainErrors.Validation($"The action type '{type.Name}' is no longer offered.");
+                return DomainErrors.Validation(
+                    $"The action type '{CodedValue.ActionLabel(type, CategoryOf(type))}' is no longer offered.");
             }
         }
 
         var now = clock.GetUtcNow();
         var batch = Guid.CreateVersion7(now);
-        var chosen = ids.Select(id => types[id]).OrderBy(type => type.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        var names = chosen.Select(type => type.Name).ToList();
+        var chosen = ids
+            .Select(id => (Type: types[id], Label: CodedValue.ActionLabel(types[id], CategoryOf(types[id]))))
+            .OrderBy(choice => choice.Label, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var names = chosen.Select(choice => choice.Label).ToList();
 
         HoldingNote? note = null;
         if (!string.IsNullOrWhiteSpace(command.Note))
@@ -167,7 +186,7 @@ internal sealed class RecordHoldingActionsCommandHandler(
             note = written.Value;
         }
 
-        var actions = chosen.Select(type => HoldingAction.Create(batch, key, type, command.Actor, now)).ToList();
+        var actions = chosen.Select(choice => HoldingAction.Create(batch, key, choice.Type, command.Actor, now)).ToList();
         await activity.AddActionsAsync(actions, note, cancellationToken);
 
         return new RecordedHoldingActionsDto(batch, names, note?.ToDto());

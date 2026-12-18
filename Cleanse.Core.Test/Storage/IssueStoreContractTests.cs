@@ -181,14 +181,14 @@ public abstract class IssueStoreContractTests
     {
         var issue = TestData.NewIssue("12/345/6789", runId: "run-1");
         issue.AssignTo("alice", Night1);
-        Assert.True(issue.ChangeWorkflowStatus(WorkflowStatus.InProgress, Night1).IsSuccess);
+        Assert.True(issue.ChangeWorkflowStatus(WorkflowStatus.Resolved, Night1).IsSuccess);
         var store = await SeedAsync(issue);
 
         await store.DeactivateStaleAsync(TestData.Group, "run-2", Night2);
 
         var swept = await store.GetAsync(issue.Id);
         Assert.Equal(IssueStatus.Inactive, swept!.Status);
-        Assert.Equal(WorkflowStatus.InProgress, swept.WorkflowStatus);
+        Assert.Equal(WorkflowStatus.Resolved, swept.WorkflowStatus);
         Assert.Equal("alice", swept.AssignedTo);
     }
 
@@ -293,8 +293,8 @@ public abstract class IssueStoreContractTests
     [Fact]
     public async Task Search_filters_on_the_human_axis()
     {
-        var assigned = TestData.NewIssue("a");
-        Assert.True(assigned.ChangeWorkflowStatus(WorkflowStatus.InProgress, Night1).IsSuccess);
+        // Still found In progress, which is how the issues left there are moved to To do.
+        var assigned = TestData.LeftInProgress(TestData.NewIssue("a"));
         var sameHolding = TestData.NewIssue("a", ruleId: TestData.Rule5);
 
         // An assignment on the issue itself, from before assignment moved to the holding, is not read.

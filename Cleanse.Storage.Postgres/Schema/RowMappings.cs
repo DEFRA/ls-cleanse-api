@@ -143,7 +143,8 @@ internal static class RowMappings
         NameKey = CodedValue.KeyOf(snapshot.Name),
         IsActive = snapshot.IsActive,
         CreatedAtUtc = snapshot.CreatedAtUtc,
-        UpdatedAtUtc = snapshot.UpdatedAtUtc
+        UpdatedAtUtc = snapshot.UpdatedAtUtc,
+        CategoryId = snapshot.CategoryId
     };
 
     public static CodedValue ToDomain(this CodedValueRow row) => CodedValue.FromSnapshot(new CodedValueSnapshot(
@@ -154,7 +155,8 @@ internal static class RowMappings
         row.Name,
         row.IsActive,
         row.CreatedAtUtc,
-        row.UpdatedAtUtc));
+        row.UpdatedAtUtc,
+        row.CategoryId));
 
     public static IssuePriority ParsePriority(string value) =>
         StatusNames.TryParsePriority(value, out var priority)

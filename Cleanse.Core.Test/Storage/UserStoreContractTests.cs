@@ -222,6 +222,31 @@ public abstract class UserStoreContractTests
     }
 
     [Fact]
+    public async Task Only_an_admin_changes_whether_someone_can_be_assigned_and_signing_in_keeps_it()
+    {
+        var users = CreateStore();
+        var signedIn = await users.UpsertLoginAsync(Login(), []);
+        var registered = (await users.RegisterAsync([Registered("admin.only@example.test")]))[0].User;
+        Assert.True(signedIn.IsAssignable);
+        Assert.True(registered.IsAssignable);
+
+        Assert.False((await users.SetAssignableAsync(signedIn.Id, false))!.IsAssignable);
+        Assert.False((await users.SetAssignableAsync(registered.Id, false))!.IsAssignable);
+        Assert.Null(await users.SetAssignableAsync(Guid.NewGuid(), false));
+
+        Assert.False((await users.UpsertLoginAsync(Login() with { FullName = "Alex Renamed" }, [])).IsAssignable);
+        Assert.False((await users.RegisterAsync([Registered("admin.only@example.test")]))[0].User.IsAssignable);
+        var claimed = await users.UpsertLoginAsync(
+            Login("claimer") with { Email = "admin.only@example.test" }, ["admin.only@example.test"]);
+        Assert.Equal(registered.Id, claimed.Id);
+        Assert.False(claimed.IsAssignable);
+
+        Assert.True((await users.SetAssignableAsync(signedIn.Id, true))!.IsAssignable);
+        Assert.True((await users.GetAsync(signedIn.Id))!.IsAssignable);
+        Assert.False((await users.GetAsync(registered.Id))!.IsAssignable);
+    }
+
+    [Fact]
     public async Task Concurrent_first_logins_converge_to_one_id()
     {
         var stores = Enumerable.Range(0, 12).Select(_ => CreateStore()).ToArray();

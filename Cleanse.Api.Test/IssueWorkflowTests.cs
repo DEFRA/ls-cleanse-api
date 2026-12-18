@@ -102,7 +102,7 @@ public class IssueWorkflowTests(ApiFactory factory) : IClassFixture<ApiFactory>
             $"/v1/runs/{runId}/detections", new { detections = new[] { Detection("actor", "rule9") } });
 
         await client.PutJsonAsync(
-            $"/v1/issues/{Id("actor", "rule9")}/workflow-status", new { workflowStatus = "in-progress" });
+            $"/v1/issues/{Id("actor", "rule9")}/workflow-status", new { workflowStatus = "resolved" });
 
         var audit = await (await client.GetAsync(
             $"/v1/issues/{Id("actor", "rule9")}/audit")).ReadJsonAsync();
@@ -177,7 +177,7 @@ public class IssueWorkflowTests(ApiFactory factory) : IClassFixture<ApiFactory>
 
         await client.PutJsonAsync(
             $"/v1/issues/{Id("c", "rule8")}/workflow-status",
-            new { workflowStatus = "in-progress", expectedVersion = version });
+            new { workflowStatus = "resolved", expectedVersion = version });
         var stale = await client.PutJsonAsync(
             $"/v1/issues/{Id("c", "rule8")}/notes", new { notes = "second", expectedVersion = version });
 

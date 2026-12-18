@@ -85,10 +85,17 @@ public sealed record UpdateHoldingIssuesRequest(
     DateTimeOffset? SuppressUntilUtc,
     [property: MaxLength(HoldingNote.MaxLength)] string? Note);
 
+/// <summary>An action type may go in an action category that is switched on.</summary>
 public sealed record AddCodedValueRequest(
-    [property: Required, MaxLength(CodedValue.MaxNameLength)] string Name);
+    [property: Required, MaxLength(CodedValue.MaxNameLength)] string Name,
+    Guid? CategoryId = null);
 
 public sealed record SetCodedValueActiveRequest([property: Required] bool? IsActive);
+
+/// <summary>Null, or left out, takes the action type out of its category.</summary>
+public sealed record SetCodedValueCategoryRequest(Guid? CategoryId);
+
+public sealed record SetUserAssignableRequest([property: Required] bool? IsAssignable);
 
 /// <summary>A rule 4 switch left out keeps the value it has.</summary>
 public sealed record UpdateSettingsRequest(

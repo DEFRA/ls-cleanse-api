@@ -122,7 +122,6 @@ public class IssueTests
     [Theory]
     [InlineData(WorkflowStatus.Resolved)]
     [InlineData(WorkflowStatus.Nonactionable)]
-    [InlineData(WorkflowStatus.InProgress)]
     public void Re_detection_never_touches_the_human_axis(WorkflowStatus triaged)
     {
         var issue = TestData.NewIssue("12/345/6789");

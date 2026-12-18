@@ -207,7 +207,7 @@ internal sealed class PostgresCodedValueStore(CleanseDbContext db) : ICodedValue
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
-            // ux_coded_values_list_name: the list already has an entry by this name.
+            // ux_coded_values_list_category_name: the list, or the category, already has an entry by this name.
             db.ChangeTracker.Clear();
             return false;
         }

@@ -250,6 +250,7 @@ public sealed class InMemoryCodedValueStore : ICodedValueStore
         lock (_gate)
         {
             if (_values.Values.Any(existing => existing.List == value.List &&
+                                               existing.CategoryId == value.CategoryId &&
                                                CodedValue.KeyOf(existing.Name) == value.NameKey))
             {
                 return Task.FromResult(false);

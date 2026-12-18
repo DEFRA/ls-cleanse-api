@@ -7,12 +7,12 @@ public class WorkflowTransitionsTests
 {
     public static TheoryData<WorkflowStatus, WorkflowStatus, bool> Matrix()
     {
+        // In progress is retired: nothing reaches it, and an issue still in it can leave for anything.
         var expected = new Dictionary<WorkflowStatus, WorkflowStatus[]>
         {
             [WorkflowStatus.Todo] =
             [
-                WorkflowStatus.InProgress, WorkflowStatus.Resolved, WorkflowStatus.Suppressed,
-                WorkflowStatus.Nonactionable
+                WorkflowStatus.Resolved, WorkflowStatus.Suppressed, WorkflowStatus.Nonactionable
             ],
             [WorkflowStatus.InProgress] =
             [
@@ -22,13 +22,13 @@ public class WorkflowTransitionsTests
 
             // Can't resolve took over Ignored's transitions, including from Suppressed and Resolved.
             [WorkflowStatus.Suppressed] =
-                [WorkflowStatus.Todo, WorkflowStatus.InProgress, WorkflowStatus.Resolved, WorkflowStatus.Nonactionable],
+                [WorkflowStatus.Todo, WorkflowStatus.Resolved, WorkflowStatus.Nonactionable],
             [WorkflowStatus.Resolved] =
-                [WorkflowStatus.Todo, WorkflowStatus.InProgress, WorkflowStatus.Nonactionable],
+                [WorkflowStatus.Todo, WorkflowStatus.Nonactionable],
 
             // Terminal like Resolved: reopenable, but not reclassifiable straight to another outcome.
             [WorkflowStatus.Nonactionable] =
-                [WorkflowStatus.Todo, WorkflowStatus.InProgress]
+                [WorkflowStatus.Todo]
         };
 
         var data = new TheoryData<WorkflowStatus, WorkflowStatus, bool>();
@@ -81,10 +81,10 @@ public class WorkflowTransitionsTests
     public void A_no_op_transition_is_allowed_but_immaterial()
     {
         var issue = TestData.NewIssue("12/345/6789");
-        Assert.True(issue.ChangeWorkflowStatus(WorkflowStatus.InProgress, TestData.Night1).IsSuccess);
+        Assert.True(issue.ChangeWorkflowStatus(WorkflowStatus.Resolved, TestData.Night1).IsSuccess);
         var version = issue.Version;
 
-        var result = issue.ChangeWorkflowStatus(WorkflowStatus.InProgress, TestData.Night1.AddDays(1));
+        var result = issue.ChangeWorkflowStatus(WorkflowStatus.Resolved, TestData.Night1.AddDays(1));
 
         Assert.True(result.IsSuccess);
         Assert.False(result.Value.IsMaterial);

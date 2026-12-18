@@ -2,7 +2,8 @@ namespace Cleanse.Core.Domain;
 
 /// <summary>
 /// The legal human triage transitions. The machine-owned <see cref="IssueStatus"/> axis is
-/// deliberately not modelled here: a re-detection never moves an issue along this axis.
+/// deliberately not modelled here: a re-detection never moves an issue along this axis. In
+/// progress was retired, so nothing moves to it, and an issue still in it can move to any other.
 /// </summary>
 public static class WorkflowTransitions
 {
@@ -10,8 +11,7 @@ public static class WorkflowTransitions
     {
         [WorkflowStatus.Todo] =
         [
-            WorkflowStatus.InProgress, WorkflowStatus.Resolved, WorkflowStatus.Suppressed,
-            WorkflowStatus.Nonactionable
+            WorkflowStatus.Resolved, WorkflowStatus.Suppressed, WorkflowStatus.Nonactionable
         ],
         [WorkflowStatus.InProgress] =
         [
@@ -20,16 +20,15 @@ public static class WorkflowTransitions
         ],
         [WorkflowStatus.Suppressed] =
         [
-            WorkflowStatus.Todo, WorkflowStatus.InProgress, WorkflowStatus.Resolved,
-            WorkflowStatus.Nonactionable
+            WorkflowStatus.Todo, WorkflowStatus.Resolved, WorkflowStatus.Nonactionable
         ],
         [WorkflowStatus.Resolved] =
         [
-            WorkflowStatus.Todo, WorkflowStatus.InProgress, WorkflowStatus.Nonactionable
+            WorkflowStatus.Todo, WorkflowStatus.Nonactionable
         ],
         [WorkflowStatus.Nonactionable] =
         [
-            WorkflowStatus.Todo, WorkflowStatus.InProgress
+            WorkflowStatus.Todo
         ]
     };
 

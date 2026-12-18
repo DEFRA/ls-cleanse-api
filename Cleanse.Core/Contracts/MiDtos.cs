@@ -163,10 +163,11 @@ public sealed record MiWaterfallStepDto(string Reason, int Up, int Down);
 public sealed record MiWaterfallDto(int Start, int End, IReadOnlyList<MiWaterfallStepDto> Steps);
 
 /// <summary>Open work by how long ago it was first raised. Too new to list is not yet in the Issues views.</summary>
-public sealed record MiAgeBandDto(string Band, int Todo, int InProgress, int TooNewToList);
+public sealed record MiAgeBandDto(string Band, int Todo, int TooNewToList);
 
-public sealed record MiRuleOpenDto(string RuleId, int Todo, int InProgress);
+public sealed record MiRuleOpenDto(string RuleId, int Todo);
 
+/// <summary>A holding in a list. <see cref="IdleSinceUtc"/> is set while it is open and assigned.</summary>
 public sealed record MiHoldingRowDto(
     string Cph,
     string Status,
@@ -175,9 +176,12 @@ public sealed record MiHoldingRowDto(
     Guid? AssignedUserId,
     string? AssignedTo,
     DateTimeOffset? LastWorkedAtUtc,
-    DateTimeOffset? InProgressSinceUtc);
+    DateTimeOffset? IdleSinceUtc);
 
-/// <summary>In progress holdings nobody has worked on in Cleanse for <see cref="Days"/> days or more.</summary>
+/// <summary>
+/// Assigned To do holdings with nothing recorded against them in Cleanse for <see cref="Days"/>
+/// days or more, counted from when they were assigned or opened if that was later.
+/// </summary>
 public sealed record MiStalledDto(int Days, int Count, IReadOnlyList<MiHoldingRowDto> Holdings);
 
 /// <summary>

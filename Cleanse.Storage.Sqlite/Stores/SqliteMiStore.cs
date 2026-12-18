@@ -34,7 +34,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
 
     private const string HoldingColumns =
         "group_id, cph, status, has_active_issue, open_issues, oldest_open_raised_at_utc, oldest_open_raised_day, " +
-        "in_progress_since_utc, last_worked_at_utc, assigned_user_id, assignee_name";
+        "idle_since_utc, last_worked_at_utc, assigned_user_id, assignee_name";
 
     private delegate MiEventCount ReadDimension(MiEventCount count, SqliteDataReader reader, int ordinal);
 
@@ -124,11 +124,12 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
 
         var holdings = new List<MiHistoryHolding>();
         await ReadAsync(connection, transaction, groupId, """
-            SELECT cph, assigned_user_id, assigned_to, assigned_user_full_name
+            SELECT cph, assigned_user_id, assigned_to, assigned_user_full_name, updated_at_utc
             FROM holdings
             WHERE group_id = $group
             """, reader => holdings.Add(new MiHistoryHolding(
-                reader.GetString(0), Parse(reader, 1, Guid.Parse), Text(reader, 2), Text(reader, 3))),
+                reader.GetString(0), Parse(reader, 1, Guid.Parse), Text(reader, 2), Text(reader, 3),
+                SqliteMappings.ToTimestamp(reader.GetString(4)))),
             cancellationToken);
 
         var activity = new List<MiHistoryActivity>();
@@ -240,7 +241,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
                 [
                     holding.GroupId, holding.Cph, holding.Status.ToWire(), holding.HasActiveIssue ? 1 : 0,
                     holding.OpenIssues, holding.OldestOpenRaisedAtUtc?.ToText(),
-                    holding.OldestOpenRaisedDay is { } day ? ToText(day) : null, holding.InProgressSinceUtc?.ToText(),
+                    holding.OldestOpenRaisedDay is { } day ? ToText(day) : null, holding.IdleSinceUtc?.ToText(),
                     holding.LastWorkedAtUtc?.ToText(), holding.AssignedUserId?.ToString(), holding.AssigneeName
                 ], cancellationToken);
             }
@@ -476,10 +477,9 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         command.CommandText = query.List == MiHoldingList.Stalled
             ? $"""
               SELECT {HoldingColumns} FROM mi_holding_states
-              WHERE group_id = $group AND status = $in_progress
-                AND in_progress_since_utc IS NOT NULL AND in_progress_since_utc <= $before
-                AND (last_worked_at_utc IS NULL OR last_worked_at_utc <= $before)
-              ORDER BY COALESCE(last_worked_at_utc, in_progress_since_utc), cph
+              WHERE group_id = $group AND status = $todo
+                AND idle_since_utc IS NOT NULL AND idle_since_utc <= $before
+              ORDER BY idle_since_utc, cph
               LIMIT $limit
               """
             : $"""
@@ -489,7 +489,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
               LIMIT $limit
               """;
         command.Bind("$group", query.GroupId);
-        command.Bind("$in_progress", HoldingStatus.InProgress.ToWire());
+        command.Bind("$todo", HoldingStatus.Todo.ToWire());
         command.Bind("$limit", query.Limit);
         if (query.List == MiHoldingList.Stalled)
         {
@@ -497,7 +497,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         }
         else
         {
-            command.Bind("$todo", HoldingStatus.Todo.ToWire());
+            command.Bind("$in_progress", HoldingStatus.InProgress.ToWire());
         }
 
         var found = new List<MiHoldingState>();

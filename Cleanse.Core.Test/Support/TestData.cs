@@ -37,6 +37,10 @@ internal static class TestData
         DateTimeOffset? at = null) =>
         Issue.FromDetection(Detection(cph, ruleId), groupId, runId, at ?? Night1);
 
+    /// <summary>An issue put In progress before that status was retired, which nothing can do now.</summary>
+    public static Issue LeftInProgress(Issue issue) =>
+        Issue.FromSnapshot(issue.ToSnapshot() with { WorkflowStatus = WorkflowStatus.InProgress });
+
     /// <summary>
     /// A pending job from a file upload, before datasets. It has no dataset, so a store needs
     /// nothing else to hold it.

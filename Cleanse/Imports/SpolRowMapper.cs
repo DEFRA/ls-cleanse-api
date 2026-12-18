@@ -17,15 +17,15 @@ public static class SpolRowMapper
     {
         WorkflowStatus.Resolved => 4,
         WorkflowStatus.Nonactionable => 3,
-        WorkflowStatus.InProgress => 2,
         WorkflowStatus.Todo => 1,
         _ => 0
     };
 
+    /// <summary>Cleanse retired In progress, so SPOL's is imported as To do.</summary>
     public static WorkflowStatus? MapStatus(string? status) => status?.Trim().ToLowerInvariant() switch
     {
         "new" => WorkflowStatus.Todo,
-        "in progress" => WorkflowStatus.InProgress,
+        "in progress" => WorkflowStatus.Todo,
         "completed" => WorkflowStatus.Resolved,
         "unable to action" => WorkflowStatus.Nonactionable,
         _ => null
@@ -123,7 +123,7 @@ public static class SpolRowMapper
     /// </summary>
     private static SpolRow AssigneeOf(IEnumerable<SpolRow> rows) => rows
         .OrderByDescending(row => row.AssigneeKey is not null)
-        .ThenByDescending(row => MapStatus(row.Status) is WorkflowStatus.Todo or WorkflowStatus.InProgress)
+        .ThenByDescending(row => MapStatus(row.Status) is WorkflowStatus.Todo)
         .ThenByDescending(row => row.RowNumber)
         .First();
 

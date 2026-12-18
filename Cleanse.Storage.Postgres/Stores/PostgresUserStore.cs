@@ -106,6 +106,14 @@ internal sealed class PostgresUserStore(CleanseDbContext db) : IUserStore
         return row?.ToDomain();
     }
 
+    public async Task<KnownUser?> SetAssignableAsync(Guid id, bool isAssignable, CancellationToken cancellationToken = default)
+    {
+        var updated = await db.Users.FromSqlInterpolated($"""
+            UPDATE users SET is_assignable = {isAssignable} WHERE id = {id} RETURNING *
+            """).AsNoTracking().ToListAsync(cancellationToken);
+        return updated.SingleOrDefault()?.ToDomain();
+    }
+
     public async Task<PagedResult<KnownUser>> SearchAsync(PageRequest page, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(page);

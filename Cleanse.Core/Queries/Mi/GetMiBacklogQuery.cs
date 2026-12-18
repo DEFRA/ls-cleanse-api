@@ -33,10 +33,10 @@ internal sealed class GetMiBacklogQueryHandler(
     private const int StalledCounted = 5000;
 
     private static readonly string[] IssueStates =
-        [StatusNames.Todo, StatusNames.InProgress, StatusNames.Suppressed, StatusNames.Resolved, StatusNames.Nonactionable];
+        [StatusNames.Todo, StatusNames.Suppressed, StatusNames.Resolved, StatusNames.Nonactionable];
 
     private static readonly string[] HoldingStates =
-        [HoldingStatuses.Todo, HoldingStatuses.InProgress, HoldingStatuses.Suppressed, HoldingStatuses.Closed];
+        [HoldingStatuses.Todo, HoldingStatuses.Suppressed, HoldingStatuses.Closed];
 
     private static readonly MiOpenChange[] WaterfallOrder =
     [
@@ -128,7 +128,7 @@ internal sealed class GetMiBacklogQueryHandler(
         var openAtEnd = openOverTime.Count == 0 ? openAtStart : openOverTime[^1];
 
         var unassigned = holdingCounts
-            .Where(count => count.Status is HoldingStatus.Todo or HoldingStatus.InProgress && count.AssignedUserId is null)
+            .Where(count => count.Status == HoldingStatus.Todo && count.AssignedUserId is null)
             .Sum(count => count.Count);
 
         return new MiBacklogDto(
@@ -155,8 +155,7 @@ internal sealed class GetMiBacklogQueryHandler(
     }
 
     private static int Open(IReadOnlyDictionary<(string Status, string State), int> totals) =>
-        totals.GetValueOrDefault((MiNames.Active, StatusNames.Todo)) +
-        totals.GetValueOrDefault((MiNames.Active, StatusNames.InProgress));
+        totals.GetValueOrDefault((MiNames.Active, StatusNames.Todo));
 
     /// <summary>
     /// The number in each state at the start of the period, and at the end of each point: the
@@ -223,24 +222,16 @@ internal sealed class GetMiBacklogQueryHandler(
     private static IReadOnlyList<MiAgeBandDto> IssueAges(
         IReadOnlyList<MiIssueStateCount> counts, DateOnly today, int minimumAge) =>
         Ages(counts
-            .Where(count => count.Status == IssueStatus.Active &&
-                            count.WorkflowStatus is WorkflowStatus.Todo or WorkflowStatus.InProgress)
-            .Select(count => (
-                Age: MiCalendar.DaysBetween(count.FirstRaisedDay, today),
-                InProgress: count.WorkflowStatus == WorkflowStatus.InProgress,
-                count.Count)), minimumAge);
+            .Where(count => count.Status == IssueStatus.Active && count.WorkflowStatus == WorkflowStatus.Todo)
+            .Select(count => (Age: MiCalendar.DaysBetween(count.FirstRaisedDay, today), count.Count)), minimumAge);
 
     private static IReadOnlyList<MiAgeBandDto> HoldingAges(
         IReadOnlyList<MiHoldingStateCount> counts, DateOnly today, int minimumAge) =>
         Ages(counts
-            .Where(count => count.Status is HoldingStatus.Todo or HoldingStatus.InProgress && count.OldestOpenRaisedDay is not null)
-            .Select(count => (
-                Age: MiCalendar.DaysBetween(count.OldestOpenRaisedDay!.Value, today),
-                InProgress: count.Status == HoldingStatus.InProgress,
-                count.Count)), minimumAge);
+            .Where(count => count.Status == HoldingStatus.Todo && count.OldestOpenRaisedDay is not null)
+            .Select(count => (Age: MiCalendar.DaysBetween(count.OldestOpenRaisedDay!.Value, today), count.Count)), minimumAge);
 
-    private static IReadOnlyList<MiAgeBandDto> Ages(
-        IEnumerable<(int Age, bool InProgress, int Count)> open, int minimumAge)
+    private static IReadOnlyList<MiAgeBandDto> Ages(IEnumerable<(int Age, int Count)> open, int minimumAge)
     {
         var all = open.ToList();
         return
@@ -250,8 +241,7 @@ internal sealed class GetMiBacklogQueryHandler(
                 var inBand = all.Where(entry => band.Contains(Math.Max(0, entry.Age))).ToList();
                 return new MiAgeBandDto(
                     band.Id,
-                    inBand.Where(entry => !entry.InProgress).Sum(entry => entry.Count),
-                    inBand.Where(entry => entry.InProgress).Sum(entry => entry.Count),
+                    inBand.Sum(entry => entry.Count),
                     inBand.Where(entry => entry.Age < minimumAge).Sum(entry => entry.Count));
             })
         ];
@@ -264,9 +254,8 @@ internal sealed class GetMiBacklogQueryHandler(
             .GroupBy(count => count.RuleId, StringComparer.Ordinal)
             .Select(group => new MiRuleOpenDto(
                 group.Key,
-                group.Where(count => count.WorkflowStatus == WorkflowStatus.Todo).Sum(count => count.Count),
-                group.Where(count => count.WorkflowStatus == WorkflowStatus.InProgress).Sum(count => count.Count)))
-            .Where(rule => rule.Todo + rule.InProgress > 0)
+                group.Where(count => count.WorkflowStatus == WorkflowStatus.Todo).Sum(count => count.Count)))
+            .Where(rule => rule.Todo > 0)
             .OrderBy(rule => rule.RuleId, StringComparer.Ordinal)
     ];
 
@@ -278,5 +267,5 @@ internal sealed class GetMiBacklogQueryHandler(
         holding.AssignedUserId,
         holding.AssigneeName,
         holding.LastWorkedAtUtc,
-        holding.InProgressSinceUtc);
+        holding.IdleSinceUtc);
 }

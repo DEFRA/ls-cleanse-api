@@ -241,6 +241,37 @@ public abstract class CodedValueStoreContractTests
     }
 
     [Fact]
+    public async Task An_action_type_name_is_unique_within_its_category_and_a_move_is_saved()
+    {
+        var store = CreateStore();
+        var email = Value(CodedList.ActionCategory, "Email");
+        var telephone = Value(CodedList.ActionCategory, "Telephone");
+        Assert.True(await store.AddAsync(email));
+        Assert.True(await store.AddAsync(telephone));
+        CodedValue Correct(CodedValue? category) =>
+            CodedValue.Create(CodedList.ActionType, "SAM record correct - NFA", Night1, category?.Id).Value;
+
+        var inEmail = Correct(email);
+        Assert.True(await store.AddAsync(inEmail));
+        Assert.True(await store.AddAsync(Correct(telephone)));
+        Assert.True(await store.AddAsync(Correct(null)));
+        Assert.False(await store.AddAsync(Correct(email)));
+        Assert.False(await store.AddAsync(Correct(null)));
+
+        var listed = await store.ListAsync(CodedList.ActionType);
+        Assert.Equal(
+            new Guid?[] { email.Id, telephone.Id, null }.Order(),
+            listed.Select(type => type.CategoryId).Order());
+
+        var moved = Value(CodedList.ActionType, "Email added");
+        Assert.True(await store.AddAsync(moved));
+        Assert.True(moved.SetCategory(email.Id, Night1.AddDays(1)).IsMaterial);
+        await store.SaveAsync(moved);
+        Assert.Equal(email.Id, (await store.GetAsync(moved.Id))!.CategoryId);
+        Assert.Equal(inEmail.ToSnapshot(), (await store.GetAsync(inEmail.Id))!.ToSnapshot());
+    }
+
+    [Fact]
     public async Task Get_many_returns_only_what_exists()
     {
         var store = CreateStore();

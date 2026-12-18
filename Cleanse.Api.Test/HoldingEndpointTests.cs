@@ -219,7 +219,7 @@ public sealed class HoldingEndpointTests(ApiFactory factory) : IClassFixture<Api
 
         using var request = new HttpRequestMessage(HttpMethod.Post, "/v1/holdings/workflow-status")
         {
-            Content = JsonContent.Create(new { groupId = group, cph, workflowStatus = "in-progress", issues = versions })
+            Content = JsonContent.Create(new { groupId = group, cph, workflowStatus = "resolved", issues = versions })
         };
         request.Headers.Add(ActingUser.HeaderName, person.ToString());
         Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(request)).StatusCode);

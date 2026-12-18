@@ -118,13 +118,15 @@ public sealed record RecordedHoldingActionsDto(Guid BatchId, IReadOnlyList<strin
 
 public sealed record HoldingIssuesUpdatedDto(IReadOnlyList<IssueDto> Issues, HoldingNoteDto? Note);
 
+/// <summary>An entry in an admin-maintained list. <see cref="CategoryId"/> is set only on action types.</summary>
 public sealed record CodedValueDto(
     Guid Id,
     string List,
     string Name,
     bool IsActive,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    Guid? CategoryId = null);
 
 public sealed record SettingsDto(
     int MinimumIssueAgeDays,

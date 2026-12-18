@@ -80,7 +80,7 @@ public class IssueCommandTests
         var reason = await ReasonAsync(harness, CodedList.ResolvedReason, "Fixed in SAM");
 
         var notAnOutcome = await harness.TrySendAsync(
-            new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.InProgress, TestData.Alice, ReasonId: reason));
+            new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Todo, TestData.Alice, ReasonId: reason));
         await harness.SendAsync(new SetCodedValueActiveCommand(CodedList.ResolvedReason, reason, false, TestData.Alice));
         var switchedOff = await harness.TrySendAsync(
             new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Resolved, TestData.Alice, ReasonId: reason));
@@ -91,17 +91,21 @@ public class IssueCommandTests
     }
 
     [Fact]
-    public async Task The_workflow_status_moves_along_the_allowed_path()
+    public async Task The_workflow_status_moves_along_the_allowed_path_but_never_to_In_progress()
     {
         using var harness = await HarnessWithIssueAsync();
 
-        var inProgress = await harness.SendAsync(
+        var inProgress = await harness.TrySendAsync(
             new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.InProgress, TestData.Alice));
-        Assert.Equal("in-progress", inProgress.WorkflowStatus);
+        Assert.Equal(ErrorCodes.IssueInvalidTransition, inProgress.Error!.Code);
 
         var resolved = await harness.SendAsync(
             new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Resolved, TestData.Alice));
         Assert.Equal("resolved", resolved.WorkflowStatus);
+
+        var reopened = await harness.SendAsync(
+            new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Todo, TestData.Alice));
+        Assert.Equal("todo", reopened.WorkflowStatus);
     }
 
     [Fact]
@@ -149,7 +153,7 @@ public class IssueCommandTests
         var original = await harness.QueryAsync(new GetIssueQuery(Id));
 
         await harness.SendAsync(new SetIssueWorkflowStatusCommand(
-            Id, WorkflowStatus.InProgress, TestData.Alice, original.Version));
+            Id, WorkflowStatus.Resolved, TestData.Alice, original.Version));
 
         var stale = await harness.TrySendAsync(
             new SetIssueNotesCommand(Id, "written against an old copy", TestData.Alice, original.Version));
@@ -163,7 +167,7 @@ public class IssueCommandTests
     public async Task Omitting_the_expected_version_lets_the_last_writer_win()
     {
         using var harness = await HarnessWithIssueAsync();
-        await harness.SendAsync(new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.InProgress, TestData.Alice));
+        await harness.SendAsync(new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Resolved, TestData.Alice));
 
         var issue = await harness.SendAsync(new SetIssueNotesCommand(Id, "fine", TestData.Alice));
 
@@ -208,7 +212,7 @@ public class IssueCommandTests
     public async Task The_audit_trail_reads_back_newest_first()
     {
         using var harness = await HarnessWithIssueAsync();
-        await harness.SendAsync(new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.InProgress, TestData.Alice));
+        await harness.SendAsync(new SetIssueWorkflowStatusCommand(Id, WorkflowStatus.Resolved, TestData.Alice));
         harness.Clock.AdvanceDays(1);
         await harness.SendAsync(new SetIssueNotesCommand(Id, "chased", TestData.Alice));
 

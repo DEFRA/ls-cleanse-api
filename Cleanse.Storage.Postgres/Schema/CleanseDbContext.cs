@@ -223,7 +223,7 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
         {
             entity.ToTable(Db.CodedValues, table => table.HasCheckConstraint(
                 "ck_coded_values_list",
-                $"list IN ('{CodedLists.ActionTypes}', '{CodedLists.ResolvedReasons}', '{CodedLists.CantResolveReasons}')"));
+                $"list IN ('{CodedLists.ActionTypes}', '{CodedLists.ResolvedReasons}', '{CodedLists.CantResolveReasons}', '{CodedLists.ActionCategories}')"));
 
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
@@ -233,8 +233,17 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.IsActive).HasColumnName("is_active");
             entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc");
             entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc");
+            entity.Property(e => e.CategoryId).HasColumnName("category_id");
 
-            entity.HasIndex(e => new { e.List, e.NameKey }).IsUnique().HasDatabaseName("ux_coded_values_list_name");
+            entity.HasOne<CodedValueRow>().WithMany().HasForeignKey(e => e.CategoryId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_coded_values_category");
+
+            // An action type's name is unique within its category, and among those with none. Two
+            // indexes rather than one with NULLS NOT DISTINCT, which needs PostgreSQL 15.
+            entity.HasIndex(e => new { e.List, e.NameKey })
+                .IsUnique().HasFilter("category_id IS NULL").HasDatabaseName("ux_coded_values_list_name");
+            entity.HasIndex(e => new { e.List, e.CategoryId, e.NameKey })
+                .IsUnique().HasDatabaseName("ux_coded_values_list_category_name");
         });
 
     /// <summary>
@@ -334,6 +343,7 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.FirstLoggedInAtUtc).HasColumnName("first_logged_in_at_utc");
             entity.Property(e => e.LastLoggedInAtUtc).HasColumnName("last_logged_in_at_utc");
             entity.Property(e => e.Email).HasColumnName("email").HasMaxLength(320);
+            entity.Property(e => e.IsAssignable).HasColumnName("is_assignable").HasDefaultValue(true).HasSentinel(true);
             entity.HasIndex(e => new { e.Issuer, e.ClientId, e.Subject })
                 .IsUnique().HasDatabaseName("ux_users_identity");
             // Stored lower-case, so a plain unique index is case-insensitive in effect.

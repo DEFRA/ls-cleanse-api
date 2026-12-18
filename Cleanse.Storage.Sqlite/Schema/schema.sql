@@ -223,22 +223,25 @@ CREATE TABLE IF NOT EXISTS users (
     full_name               TEXT NOT NULL,
     first_logged_in_at_utc  TEXT     NULL,
     last_logged_in_at_utc   TEXT     NULL,
-    email                   TEXT     NULL
+    email                   TEXT     NULL,
+    -- 0 for someone an admin has said can't be assigned holdings. Signing in never changes it.
+    is_assignable           INTEGER NOT NULL DEFAULT 1
 );
 
 -- The admin-maintained lists. Never deleted, by a reset or otherwise: notes, actions and issue
--- outcomes point at their entries. name_key is the trimmed, lower-cased name.
+-- outcomes point at their entries. name_key is the trimmed, lower-cased name. An action type may
+-- sit in an action category, and its name need only be unique there. That unique index is created
+-- by CleanseSqliteDatabase after any upgrade, because an older table has no category_id.
 CREATE TABLE IF NOT EXISTS coded_values (
     id              TEXT    NOT NULL PRIMARY KEY,
-    list            TEXT    NOT NULL CHECK (list IN ('action-types', 'resolved-reasons', 'cant-resolve-reasons')),
+    list            TEXT    NOT NULL CHECK (list IN ('action-types', 'resolved-reasons', 'cant-resolve-reasons', 'action-categories')),
     name            TEXT    NOT NULL,
     name_key        TEXT    NOT NULL,
     is_active       INTEGER NOT NULL,
     created_at_utc  TEXT    NOT NULL,
-    updated_at_utc  TEXT    NOT NULL
+    updated_at_utc  TEXT    NOT NULL,
+    category_id     TEXT        NULL REFERENCES coded_values(id) ON DELETE RESTRICT
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS ux_coded_values_list_name ON coded_values (list, name_key);
 
 -- The service-wide settings: one row, absent until an admin first saves. A reset keeps it, and the
 -- audit log records who changed it and when.
@@ -339,7 +342,7 @@ CREATE TABLE IF NOT EXISTS mi_holding_states (
     open_issues                INTEGER NOT NULL,
     oldest_open_raised_at_utc  TEXT        NULL,
     oldest_open_raised_day     TEXT        NULL,
-    in_progress_since_utc      TEXT        NULL,
+    idle_since_utc             TEXT        NULL,
     last_worked_at_utc         TEXT        NULL,
     assigned_user_id           TEXT        NULL,
     assignee_name              TEXT        NULL,
