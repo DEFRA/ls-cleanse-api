@@ -27,6 +27,9 @@ public sealed record ExternalIssueRow
     /// <summary>Null when the source's status is blank or one Cleanse does not know.</summary>
     public WorkflowStatus? WorkflowStatus { get; init; }
 
+    /// <summary>The status as the source wrote it, which the import's report counts items by.</summary>
+    public string? SourceStatus { get; init; }
+
     public string? ExternalNotes { get; init; }
 
     public bool HasAssignee { get; init; }
@@ -111,7 +114,8 @@ public sealed record ImportJobDto(
     int ClosedUnmatched = 0,
     int Locked = 0,
     int NoLongerFound = 0,
-    int ActionsRecorded = 0)
+    int ActionsRecorded = 0,
+    ImportStatisticsDto? Statistics = null)
 {
     /// <summary>A dataset's job, whose report names items by SharePoint item ID.</summary>
     public const string DatasetSource = "dataset";
@@ -119,5 +123,46 @@ public sealed record ImportJobDto(
     /// <summary>An earlier upload's job, whose report names rows in the file.</summary>
     public const string FileSource = "file";
 }
+
+/// <summary>
+/// What an import did in detail, for its report; see <see cref="ImportStatistics"/>. Statuses are
+/// in the order Cleanse lists workflow statuses, with SPOL's unknown ones last; status changes,
+/// action types and report reasons come most first. Null for an import from before these were kept.
+/// </summary>
+public sealed record ImportStatisticsDto(
+    IReadOnlyList<ImportStatusOutcomeDto> Statuses,
+    IReadOnlyList<ImportStatusChangeDto> StatusChanges,
+    int IssuesOtherwiseChanged,
+    int IssuesUnchanged,
+    int SpolIssuesMatched,
+    int? SpolIssuesAtEnd,
+    int Holdings,
+    int HoldingsLocked,
+    int AssigneesChanged,
+    int AssistedDigital,
+    int NotAssistedDigital,
+    int AssistedDigitalChanged,
+    int PeopleNamed,
+    IReadOnlyList<string> ActionTypesAdded,
+    IReadOnlyList<ImportCountDto> Actions,
+    int ActionsAdded,
+    int ActionsRemoved,
+    IReadOnlyList<ImportCountDto> Reports);
+
+/// <summary>What became of the items with one status in SPOL; see <see cref="ImportStatusOutcome"/>.</summary>
+public sealed record ImportStatusOutcomeDto(
+    string SpolStatus,
+    string? CleanseStatus,
+    int Items,
+    int Applied,
+    int StatusChanged,
+    int Locked,
+    int Created,
+    int Ignored,
+    int NotApplied);
+
+public sealed record ImportStatusChangeDto(string From, string To, int Issues);
+
+public sealed record ImportCountDto(string Name, int Count);
 
 public sealed record ImportRejectionDto(long RowNumber, string? IssueId, string Reason, string Detail);

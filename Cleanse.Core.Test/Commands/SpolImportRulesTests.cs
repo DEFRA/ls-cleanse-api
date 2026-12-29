@@ -39,9 +39,15 @@ public sealed class SpolImportRulesTests
 
     private static ExternalContactEvent Wrote(DateTimeOffset at) => new("Letter/email sent", HistoryActionType.LetterSent, at);
 
-    /// <summary>Applies the items as a whole import, returning what it did and what it reported.</summary>
-    private static async Task<(ImportBatchResult Result, IReadOnlyList<ImportJobRejection> Report)> ImportAsync(
-        CleanseHarness harness, params ExternalIssueRow[] items)
+    /// <summary>What a whole import did: its one batch's result, its report, and its statistics once finished.</summary>
+    private sealed record Imported(ImportBatchResult Result, IReadOnlyList<ImportJobRejection> Report, ImportStatistics Statistics)
+    {
+        public void Deconstruct(out ImportBatchResult result, out IReadOnlyList<ImportJobRejection> report) =>
+            (result, report) = (Result, Report);
+    }
+
+    /// <summary>Applies the items as a whole import, and finishes it as the processor does.</summary>
+    private static async Task<Imported> ImportAsync(CleanseHarness harness, params ExternalIssueRow[] items)
     {
         var now = harness.Clock.GetUtcNow();
         Assert.True(await harness.Imports.TryCreateAsync(
@@ -51,10 +57,11 @@ public sealed class SpolImportRulesTests
         var result = await harness.SendAsync(new ApplyImportBatchCommand(job.Id, items, Spol));
 
         // Finished, so the group can be imported into again.
-        var applied = (await harness.Imports.GetAsync(job.Id))!;
-        Assert.True(applied.Complete(now).IsSuccess);
-        await harness.Imports.SaveAsync(applied);
-        return (result, (await harness.Imports.GetRejectionsAsync(job.Id, new PageRequest(1, PageRequest.MaxPageSize))).Items);
+        await harness.SendAsync(new CompleteImportJobCommand(job.Id));
+        return new Imported(
+            result,
+            (await harness.Imports.GetRejectionsAsync(job.Id, new PageRequest(1, PageRequest.MaxPageSize))).Items,
+            (await harness.Imports.GetAsync(job.Id))!.Statistics!);
     }
 
     [Fact]
@@ -301,5 +308,69 @@ public sealed class SpolImportRulesTests
         Assert.Null((await harness.Holdings.GetAsync(new HoldingKey(TestData.Group, saysNothing)))?.AssistedDigital);
         var conflict = Assert.Single(report);
         Assert.Equal((ImportRejectionReasons.AssistedDigitalConflict, 2L), (conflict.Reason, conflict.RowNumber));
+    }
+
+    [Fact]
+    public async Task The_import_counts_what_became_of_each_item_by_its_SPOL_status_and_what_it_changed()
+    {
+        using var harness = new CleanseHarness();
+        const string locked = "01/036/8001";
+        var resolvedAlready = TestData.NewIssue(Cph, ruleId: TestData.Rule5);
+        Assert.True(resolvedAlready.ChangeWorkflowStatus(WorkflowStatus.Resolved, TestData.Night1).IsSuccess);
+        await harness.Issues.SaveBatchAsync([TestData.NewIssue(Cph), resolvedAlready, TestData.NewIssue(locked)]);
+        await harness.SendAsync(new AddHoldingNoteCommand(new HoldingKey(TestData.Group, locked), "Spoke to the keeper", TestData.Alice));
+        var alice = await harness.AddUserAsync("Alice Smith");
+        ExternalIssueRow Spol(ExternalIssueRow item, string status) => item with { SourceStatus = status };
+        ExternalIssueRow[] items =
+        [
+            Spol(Item(1, Cph, WorkflowStatus.Resolved) with
+            {
+                HasAssignee = true, AssignedEmail = alice.Email, AssistedDigital = true,
+                Contacts = [Called(TestData.Night1.AddDays(-9)), Wrote(TestData.Night1.AddDays(-8))]
+            }, "Completed"),
+            Spol(Item(2, Cph, WorkflowStatus.Resolved, TestData.Rule5), "Completed"),
+            Spol(Item(3, "01/036/8002", WorkflowStatus.Resolved), "Completed"),
+            Spol(Item(4, locked, WorkflowStatus.Nonactionable), "Unable to Action"),
+            Spol(Item(5, "01/036/8003", WorkflowStatus.Todo), "New"),
+            Spol(Item(6, "01/036/8004", null), "Archived")
+        ];
+
+        var first = (await ImportAsync(harness, items)).Statistics;
+
+        Assert.Equal(
+            [
+                new ImportStatusOutcome("Archived", null, 1, 0, 0, 0, 0, 0, 1),
+                new ImportStatusOutcome("Completed", "resolved", 3, 2, 1, 0, 0, 1, 0),
+                new ImportStatusOutcome("New", "todo", 1, 0, 0, 0, 1, 0, 0),
+                new ImportStatusOutcome("Unable to Action", "nonactionable", 1, 0, 0, 1, 0, 0, 0)
+            ],
+            first.Statuses);
+        Assert.Equal([new ImportStatusChange("todo", "resolved", 1)], first.StatusChanges);
+        Assert.Equal((1, 0, 0, (int?)1), (first.IssuesOtherwiseChanged, first.IssuesUnchanged, first.SpolIssuesMatched, first.SpolIssuesAtEnd));
+        Assert.Equal((3, 1, 1), (first.Holdings, first.HoldingsLocked, first.AssigneesChanged));
+        Assert.Equal((1, 0, 1), (first.AssistedDigital, first.NotAssistedDigital, first.AssistedDigitalChanged));
+        Assert.Equal(["Letter sent", "Phone call"], first.ActionTypesAdded);
+        Assert.Equal([new ImportCount("Letter sent", 1), new ImportCount("Phone call", 1)], first.Actions);
+        Assert.Equal((2, 0), (first.ActionsAdded, first.ActionsRemoved));
+        Assert.Equal(
+            [new ImportCount(ImportRejectionReasons.HoldingLocked, 1), new ImportCount(ImportRejectionReasons.UnknownStatus, 1)],
+            first.Reports);
+
+        // The same again: the issue raised from SPOL is matched now, and nothing changes or is added.
+        var again = (await ImportAsync(harness, items)).Statistics;
+
+        Assert.Equal(
+            [
+                new ImportStatusOutcome("Archived", null, 1, 0, 0, 0, 0, 0, 1),
+                new ImportStatusOutcome("Completed", "resolved", 3, 2, 0, 0, 0, 1, 0),
+                new ImportStatusOutcome("New", "todo", 1, 1, 0, 0, 0, 0, 0),
+                new ImportStatusOutcome("Unable to Action", "nonactionable", 1, 0, 0, 1, 0, 0, 0)
+            ],
+            again.Statuses);
+        Assert.Empty(again.StatusChanges);
+        Assert.Equal((0, 3, 1, (int?)1), (again.IssuesOtherwiseChanged, again.IssuesUnchanged, again.SpolIssuesMatched, again.SpolIssuesAtEnd));
+        Assert.Equal((0, 0), (again.AssigneesChanged, again.AssistedDigitalChanged));
+        Assert.Empty(again.ActionTypesAdded);
+        Assert.Equal((2, 0, 0), (again.Actions.Sum(action => action.Count), again.ActionsAdded, again.ActionsRemoved));
     }
 }

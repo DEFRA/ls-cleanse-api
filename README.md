@@ -142,7 +142,7 @@ Two authentication schemes are supported:
 
 | Method   | Route                             | Purpose                                                                                                        |
 | -------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/issues`                      | Search and page. Filter by group, rule, run, status, workflow status, the holding's assignee, date ranges and a search term. `assistedDigital=only` keeps issues whose holding is assisted digital, and `assistedDigital=exclude` the rest. `applyMinimumAge=true` leaves out issues younger than the minimum issue age. |
+| `GET`    | `/v1/issues`                      | Search and page. Filter by group, rule, run, status, workflow status, the holding's assignee, date ranges and a search term. `assistedDigital=only` keeps issues whose holding is assisted digital, and `assistedDigital=exclude` the rest. `spolExclusive=true` keeps the issues raised from SPOL, and `spolExclusive=false` those the rules raised. `applyMinimumAge=true` leaves out issues younger than the minimum issue age. |
 | `GET`    | `/v1/issues/by-cph`               | The same search, grouped by CPH. Pages count CPHs, newest activity first, each carrying all its issues and its holding's status and assignee. |
 | `GET`    | `/v1/issues/{id}`                 | Fetch one issue.                                                                                               |
 | `PUT`    | `/v1/issues/{id}/notes`           | Replace the notes.                                                                                             |
@@ -222,7 +222,7 @@ the background.
 | `DELETE` | `/v1/datasets/{id}`             | Delete it with its rows. Its import jobs and their reports stay. `409` while it is being processed.       |
 | `POST`   | `/v1/datasets/{id}/process`     | Start an import job for a group. `409` unless the dataset is Ready, or while the group has an import running. |
 | `GET`    | `/v1/imports`                   | Import jobs, newest first. Filter by `groupId` or `datasetId`.                                            |
-| `GET`    | `/v1/imports/{id}`              | A job's status, progress and counts, including the users it added and the issues it raised.              |
+| `GET`    | `/v1/imports/{id}`              | A job's status, progress and counts, including the users it added and the issues it raised, and its `statistics` (see below). |
 | `GET`    | `/v1/imports/{id}/rejections`   | Its report: items it could not apply or did not apply, and warnings, by SharePoint item ID.               |
 
 A page is `{ "loadId", "page", "pageCount", "totalRows", "rows" }`, each row one list item with all
@@ -261,6 +261,29 @@ holding or its issues, and reports what SPOL has that it did not apply (`holding
 `locked`). Its SPOL actions are still added, and never removed. Only the front-end may call these
 endpoints. Datasets hold keepers' contact details, so delete one once it has been processed. A
 reset keeps datasets, and deletes their import jobs.
+
+A job's `statistics` say what it did in full, and fill in as it runs:
+
+- `statuses`: for each status as SPOL writes it, the Cleanse status it maps to (none for a status
+  Cleanse does not know) and what became of its items: applied to an issue (and how many of those
+  changed the issue's status), not applied because the holding was changed in Cleanse, raised as
+  an issue, ignored, or not applied at all. Duplicates are collapsed first.
+- `statusChanges`: the issues whose status changed, by the status before and after.
+  `issuesOtherwiseChanged` took only new notes, priority, date received or details, and
+  `issuesUnchanged` nothing at all.
+- `spolIssuesMatched`: items matching an issue an earlier import raised from SPOL, and
+  `spolIssuesAtEnd`: the issues raised from SPOL the group had when the import finished.
+- `holdings`, `holdingsLocked`, `assigneesChanged`, and how many holdings SPOL says are assisted
+  digital or not, and how many the import changed.
+- `peopleNamed`: the people Assigned to names by email address, users or not.
+- `actionTypesAdded` (only the first import adds Phone call and Letter sent), `actions` by type,
+  and of those `actionsAdded` for the first time, with `actionsRemoved` because their date has
+  gone from SPOL.
+- `reports`: the report's entries by reason. The report keeps only the first
+  `Imports:MaxRejectionsRecorded` (1,000) of each warning found before any item is applied, such
+  as suspect dates; these counts include the rest.
+
+A job from before `statistics` were kept has none.
 
 ### Runs and rules
 

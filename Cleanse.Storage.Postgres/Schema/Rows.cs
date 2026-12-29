@@ -305,6 +305,9 @@ internal sealed class ImportJobRow
 
     public int ActionsRecorded { get; set; }
 
+    /// <summary>The import's report, as JSON. Null for an import from before it was kept.</summary>
+    public string? Statistics { get; set; }
+
     public required string Status { get; set; }
 
     public int TotalRows { get; set; }

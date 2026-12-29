@@ -77,7 +77,8 @@ public sealed record IssueSearchParameters(
     [FromQuery(Name = "groupSortBy")] string? GroupSortBy = null,
     [FromQuery(Name = "groupSortDirection")] string? GroupSortDirection = null,
     [FromQuery(Name = "applyMinimumAge")] bool? ApplyMinimumAge = null,
-    [FromQuery(Name = "assistedDigital")] string? AssistedDigital = null)
+    [FromQuery(Name = "assistedDigital")] string? AssistedDigital = null,
+    [FromQuery(Name = "spolExclusive")] bool? SpolExclusive = null)
 {
     public bool TryBuildFilter(out IssueFilter filter, out string? error)
     {
@@ -189,6 +190,7 @@ public sealed record IssueSearchParameters(
             AssignedUserId = assignedUserId,
             Unassigned = Unassigned == true ? true : null,
             AssistedDigital = assistedDigital,
+            SpolExclusive = SpolExclusive,
             SearchTerm = Blank(SearchTerm),
             CreatedAfterUtc = CreatedAfterUtc,
             CreatedBeforeUtc = CreatedBeforeUtc,

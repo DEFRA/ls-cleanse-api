@@ -20,6 +20,12 @@ public interface IHoldingStore
     Task<bool> SaveAsync(Holding holding, int expectedVersion, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// What saving an import's SPOL actions did: <see cref="Added"/> were not stored before, and
+/// <see cref="Removed"/> were stored but are no longer in SPOL.
+/// </summary>
+public sealed record SpolActionsSaved(int Added, int Removed);
+
 /// <summary>The append-only notes and actions recorded against holdings.</summary>
 public interface IHoldingActivityStore
 {
@@ -36,7 +42,7 @@ public interface IHoldingActivityStore
     /// stored already, updated. Then, at each holding in <paramref name="replacing"/>, removes the
     /// SPOL actions that are not among them. Actions recorded in Cleanse are never touched.
     /// </summary>
-    Task SaveSpolActionsAsync(
+    Task<SpolActionsSaved> SaveSpolActionsAsync(
         string groupId,
         IReadOnlyCollection<HoldingAction> actions,
         IReadOnlyCollection<string> replacing,

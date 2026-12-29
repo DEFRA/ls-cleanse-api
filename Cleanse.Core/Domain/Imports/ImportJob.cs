@@ -61,7 +61,8 @@ public sealed record ImportJobSnapshot(
     int Version,
     string? TenantId = null,
     string? ClientId = null,
-    Guid? DatasetId = null);
+    Guid? DatasetId = null,
+    ImportStatistics? Statistics = null);
 
 /// <summary>
 /// One processing run of a SPOL dataset. Tracks progress so a long import can be watched from the
@@ -88,6 +89,7 @@ public sealed class ImportJob
         TenantId = snapshot.TenantId;
         ClientId = snapshot.ClientId;
         DatasetId = snapshot.DatasetId;
+        Statistics = snapshot.Statistics;
     }
 
     public Guid Id { get; }
@@ -110,6 +112,9 @@ public sealed class ImportJob
     public ImportJobStatus Status { get; private set; }
 
     public ImportJobCounters Counters { get; private set; }
+
+    /// <summary>What the job has done in detail so far. Null for a job from before these were kept.</summary>
+    public ImportStatistics? Statistics { get; private set; }
 
     public string RequestedBy { get; }
 
@@ -157,7 +162,8 @@ public sealed class ImportJob
             HeartbeatAtUtc: null,
             FailureReason: null,
             Version: 1,
-            DatasetId: datasetId));
+            DatasetId: datasetId,
+            Statistics: ImportStatistics.Empty));
     }
 
     public static ImportJob FromSnapshot(ImportJobSnapshot snapshot)
@@ -169,7 +175,7 @@ public sealed class ImportJob
     public ImportJobSnapshot ToSnapshot() => new(
         Id, GroupId, FileName, BlobKey, Status, Counters, RequestedBy,
         CreatedAtUtc, StartedAtUtc, FinishedAtUtc, HeartbeatAtUtc, FailureReason, Version, TenantId, ClientId,
-        DatasetId);
+        DatasetId, Statistics);
 
     public Result<ImportJob> Start(DateTimeOffset now)
     {
@@ -185,12 +191,18 @@ public sealed class ImportJob
         return this;
     }
 
-    public Result<ImportJob> RecordProgress(ImportJobCounters delta, DateTimeOffset now)
+    /// <summary>Adds what a step of the job did to what it had done, in detail too when <paramref name="statistics"/> is given.</summary>
+    public Result<ImportJob> RecordProgress(ImportJobCounters delta, DateTimeOffset now, ImportStatistics? statistics = null)
     {
         ArgumentNullException.ThrowIfNull(delta);
         if (Status != ImportJobStatus.Processing)
         {
             return DomainErrors.ImportNotProcessing(Id, Status.ToString().ToLowerInvariant());
+        }
+
+        if (statistics is not null)
+        {
+            Statistics = (Statistics ?? ImportStatistics.Empty).Add(statistics);
         }
 
         Counters = Counters with
@@ -213,11 +225,17 @@ public sealed class ImportJob
         return this;
     }
 
-    public Result<ImportJob> Complete(DateTimeOffset now)
+    /// <summary>Finishes the job. <paramref name="spolIssues"/> is how many issues raised from SPOL the group has now.</summary>
+    public Result<ImportJob> Complete(DateTimeOffset now, int? spolIssues = null)
     {
         if (Status != ImportJobStatus.Processing)
         {
             return DomainErrors.ImportNotProcessing(Id, Status.ToString().ToLowerInvariant());
+        }
+
+        if (spolIssues is { } count)
+        {
+            Statistics = (Statistics ?? ImportStatistics.Empty) with { SpolIssuesAtEnd = count };
         }
 
         Status = ImportJobStatus.Completed;

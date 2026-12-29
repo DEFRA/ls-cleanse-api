@@ -112,6 +112,7 @@ public static class SpolRowMapper
                 Cph = row.Cph!.Trim(),
                 RuleId = row.RuleNo!.Trim(),
                 WorkflowStatus = MapStatus(row.Status),
+                SourceStatus = row.Status?.Trim(),
                 ExternalNotes = row.Notes,
                 // Assignment belongs to the holding, so only one row per CPH carries it.
                 HasAssignee = row.HasAssignee && carriers.Contains(row.RowNumber),

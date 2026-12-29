@@ -125,7 +125,7 @@ internal sealed class PostgresHoldingActivityStore(CleanseDbContext db) : IHoldi
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task SaveSpolActionsAsync(
+    public async Task<SpolActionsSaved> SaveSpolActionsAsync(
         string groupId,
         IReadOnlyCollection<HoldingAction> actions,
         IReadOnlyCollection<string> replacing,
@@ -136,10 +136,12 @@ internal sealed class PostgresHoldingActivityStore(CleanseDbContext db) : IHoldi
         ArgumentNullException.ThrowIfNull(replacing);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var ids = actions.Select(action => action.Id).ToArray();
 
+        var removed = 0;
         if (replacing.Count > 0)
         {
-            await db.Database.ExecuteSqlRawAsync(
+            removed = await db.Database.ExecuteSqlRawAsync(
                 $"""
                  DELETE FROM {Db.HoldingActions}
                  WHERE group_id = @group_id
@@ -156,11 +158,15 @@ internal sealed class PostgresHoldingActivityStore(CleanseDbContext db) : IHoldi
                     },
                     new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
                     {
-                        Value = actions.Select(action => action.Id).ToArray()
+                        Value = ids
                     }
                 ],
                 cancellationToken);
         }
+
+        var stored = ids.Length == 0
+            ? 0
+            : await db.HoldingActions.AsNoTracking().CountAsync(row => ids.Contains(row.Id), cancellationToken);
 
         foreach (var row in actions.Select(action => action.ToSnapshot().ToRow()))
         {
@@ -199,6 +205,7 @@ internal sealed class PostgresHoldingActivityStore(CleanseDbContext db) : IHoldi
         }
 
         await transaction.CommitAsync(cancellationToken);
+        return new SpolActionsSaved(ids.Length - stored, removed);
     }
 
     public async Task<IReadOnlyList<HoldingNote>> GetNotesAsync(

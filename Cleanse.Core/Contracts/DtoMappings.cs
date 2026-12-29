@@ -175,7 +175,47 @@ internal static class DtoMappings
         job.Counters.ClosedUnmatched,
         job.Counters.Locked,
         job.Counters.NoLongerFound,
-        job.Counters.ActionsRecorded);
+        job.Counters.ActionsRecorded,
+        job.Statistics?.ToDto());
+
+    public static ImportStatisticsDto ToDto(this ImportStatistics statistics) => new(
+        [
+            .. statistics.Statuses
+                .OrderBy(status => StatusNames.TryParseWorkflowStatus(status.CleanseStatus, out var mapped) ? (int)mapped : int.MaxValue)
+                .ThenByDescending(status => status.Items)
+                .ThenBy(status => status.SpolStatus, StringComparer.Ordinal)
+                .Select(status => new ImportStatusOutcomeDto(
+                    status.SpolStatus, status.CleanseStatus, status.Items, status.Applied, status.StatusChanged,
+                    status.Locked, status.Created, status.Ignored, status.NotApplied))
+        ],
+        [
+            .. statistics.StatusChanges
+                .OrderByDescending(change => change.Issues)
+                .ThenBy(change => change.From, StringComparer.Ordinal)
+                .ThenBy(change => change.To, StringComparer.Ordinal)
+                .Select(change => new ImportStatusChangeDto(change.From, change.To, change.Issues))
+        ],
+        statistics.IssuesOtherwiseChanged,
+        statistics.IssuesUnchanged,
+        statistics.SpolIssuesMatched,
+        statistics.SpolIssuesAtEnd,
+        statistics.Holdings,
+        statistics.HoldingsLocked,
+        statistics.AssigneesChanged,
+        statistics.AssistedDigital,
+        statistics.NotAssistedDigital,
+        statistics.AssistedDigitalChanged,
+        statistics.PeopleNamed,
+        statistics.ActionTypesAdded,
+        [.. MostFirst(statistics.Actions)],
+        statistics.ActionsAdded,
+        statistics.ActionsRemoved,
+        [.. MostFirst(statistics.Reports)]);
+
+    private static IEnumerable<ImportCountDto> MostFirst(IEnumerable<ImportCount> counts) => counts
+        .OrderByDescending(count => count.Count)
+        .ThenBy(count => count.Name, StringComparer.Ordinal)
+        .Select(count => new ImportCountDto(count.Name, count.Count));
 
     /// <summary>Pass the dataset's newest import job, or null when it has never been processed.</summary>
     public static SpolDatasetDto ToDto(this SpolDataset dataset, ImportJob? lastProcessing) => new(

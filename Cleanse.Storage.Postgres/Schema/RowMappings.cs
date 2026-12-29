@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Domain.Imports;
 
 namespace Cleanse.Storage.Postgres.Schema;
 
@@ -12,6 +13,12 @@ internal static class RowMappings
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static readonly string EmptyContextJson = "{}";
+
+    public static string? SerialiseStatistics(ImportStatistics? statistics) =>
+        statistics is null ? null : JsonSerializer.Serialize(statistics, Json);
+
+    public static ImportStatistics? DeserialiseStatistics(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ImportStatistics>(json, Json);
 
     public static IssueRow ToRow(this IssueSnapshot snapshot) => new()
     {

@@ -602,6 +602,7 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.Locked).HasColumnName("locked");
             entity.Property(e => e.NoLongerFound).HasColumnName("no_longer_found");
             entity.Property(e => e.ActionsRecorded).HasColumnName("actions_recorded");
+            entity.Property(e => e.Statistics).HasColumnName("statistics").HasColumnType("jsonb");
 
             // Deleting a dataset keeps its jobs and their reports.
             entity.HasOne<SpolDatasetRow>()

@@ -152,8 +152,9 @@ CREATE TABLE IF NOT EXISTS spol_dataset_items (
 );
 
 -- blob_key is the file an earlier upload kept. SQLite cannot relax NOT NULL in place, so a dataset's
--- job stores an empty one. dataset_id, users_created and the SPOL counts from issues_created on are
--- added to an older table by CleanseSqliteDatabase, which also indexes dataset_id.
+-- job stores an empty one. dataset_id, users_created, the SPOL counts from issues_created on and
+-- statistics, the import's report as JSON, are added to an older table by CleanseSqliteDatabase,
+-- which also indexes dataset_id.
 CREATE TABLE IF NOT EXISTS import_jobs (
     tenant_id              TEXT NULL,
     client_id              TEXT NULL,
@@ -181,7 +182,8 @@ CREATE TABLE IF NOT EXISTS import_jobs (
     closed_unmatched       INTEGER NOT NULL DEFAULT 0,
     locked                 INTEGER NOT NULL DEFAULT 0,
     no_longer_found        INTEGER NOT NULL DEFAULT 0,
-    actions_recorded       INTEGER NOT NULL DEFAULT 0
+    actions_recorded       INTEGER NOT NULL DEFAULT 0,
+    statistics             TEXT        NULL
 );
 
 -- Matches the Postgres guarantee: a double-click cannot start two workers on one group.

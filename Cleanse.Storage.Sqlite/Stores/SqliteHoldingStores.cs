@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Domain;
@@ -176,7 +177,7 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
         await transaction.CommitAsync(cancellationToken);
     }
 
-    public async Task SaveSpolActionsAsync(
+    public async Task<SpolActionsSaved> SaveSpolActionsAsync(
         string groupId,
         IReadOnlyCollection<HoldingAction> actions,
         IReadOnlyCollection<string> replacing,
@@ -189,9 +190,11 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
 
+        // JSON arrays rather than a placeholder each, so a large batch stays within SQLite's limit.
+        var ids = JsonSerializer.Serialize(actions.Select(action => action.Id.ToString()));
+        var removed = 0;
         if (replacing.Count > 0)
         {
-            // JSON arrays rather than a placeholder each, so a large batch stays within SQLite's limit.
             await using var remove = connection.CreateCommand();
             remove.Transaction = transaction;
             remove.CommandText = """
@@ -204,8 +207,18 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
             remove.Bind("$group_id", groupId);
             remove.Bind("$source", HoldingAction.SpolSource);
             remove.Bind("$cphs", JsonSerializer.Serialize(replacing.Distinct(StringComparer.Ordinal)));
-            remove.Bind("$ids", JsonSerializer.Serialize(actions.Select(action => action.Id.ToString())));
-            await remove.ExecuteNonQueryAsync(cancellationToken);
+            remove.Bind("$ids", ids);
+            removed = await remove.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var stored = 0;
+        if (actions.Count > 0)
+        {
+            await using var count = connection.CreateCommand();
+            count.Transaction = transaction;
+            count.CommandText = "SELECT COUNT(*) FROM holding_actions WHERE id IN (SELECT value FROM json_each($ids))";
+            count.Bind("$ids", ids);
+            stored = Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
         }
 
         foreach (var action in actions)
@@ -228,6 +241,7 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
         }
 
         await transaction.CommitAsync(cancellationToken);
+        return new SpolActionsSaved(actions.Count - stored, removed);
     }
 
     public async Task<IReadOnlyList<HoldingNote>> GetNotesAsync(

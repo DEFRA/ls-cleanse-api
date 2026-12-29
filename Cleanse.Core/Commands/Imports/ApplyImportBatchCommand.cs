@@ -21,6 +21,8 @@ namespace Cleanse.Core.Commands.Imports;
 /// actions, one of each a day, credited to the person SPOL had the item with.</item>
 /// <item>A holding changed in Cleanse is locked: nothing about it or its issues changes, though
 /// its SPOL actions are still added.</item>
+/// <item>What became of each item, by its status in SPOL, and what the batch changed are added to
+/// the job's <see cref="ImportStatistics"/>.</item>
 /// </list>
 /// <see cref="RegisterImportAssigneesCommand"/> adds the assignees Cleanse does not know before the
 /// first batch. A holding SPOL gives to someone who can't be assigned holdings is left unassigned,
@@ -147,6 +149,7 @@ internal sealed class ApplyImportBatchCommandHandler(
 
         // The items whose issue there is now. Their holdings take their assignee, flag and actions.
         var applied = new List<(ExternalIssueRow Row, HoldingKey Key)>();
+        var statistics = new ImportStatisticsBuilder();
 
         foreach (var row in rows)
         {
@@ -155,6 +158,7 @@ internal sealed class ApplyImportBatchCommandHandler(
                 if (!string.Equals(issue.GroupId, groupId, StringComparison.Ordinal))
                 {
                     unmatched++;
+                    statistics.Item(row, ImportItemOutcome.NotApplied);
                     rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, row.IssueId.Value,
                         ImportRejectionReasons.IssueNotFound, "No issue exists in the import group."));
                     continue;
@@ -166,9 +170,15 @@ internal sealed class ApplyImportBatchCommandHandler(
                     applied.Add((row, holdingKey));
                 }
 
+                if (issue.SpolExclusive)
+                {
+                    statistics.SpolIssuesMatched++;
+                }
+
                 if (key is { } lockedKey && IsLocked(lockedKey))
                 {
                     locked++;
+                    statistics.Item(row, ImportItemOutcome.Locked);
                     if (NotApplied(issue, row, stored[lockedKey].SpolLockedAtUtc!.Value, now) is { } detail)
                     {
                         rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, issue.Id.Value,
@@ -186,6 +196,24 @@ internal sealed class ApplyImportBatchCommandHandler(
 
                 var expectedVersion = issue.Version;
                 var change = issue.ApplyExternalState(row.ToState(), now);
+                if (change.Changes.FirstOrDefault(c => c.Field == nameof(Issue.WorkflowStatus)) is { } statusChange)
+                {
+                    statistics.Item(row, ImportItemOutcome.StatusChanged);
+                    statistics.StatusChange(statusChange.From ?? string.Empty, statusChange.To ?? string.Empty);
+                }
+                else
+                {
+                    statistics.Item(row, ImportItemOutcome.Applied);
+                    if (change.IsMaterial)
+                    {
+                        statistics.IssuesOtherwiseChanged++;
+                    }
+                    else
+                    {
+                        statistics.IssuesUnchanged++;
+                    }
+                }
+
                 if (change.IsMaterial)
                 {
                     if (!await issues.SaveAsync(issue, expectedVersion, cancellationToken))
@@ -202,12 +230,14 @@ internal sealed class ApplyImportBatchCommandHandler(
             if (row.WorkflowStatus is WorkflowStatus.Resolved or WorkflowStatus.Nonactionable)
             {
                 closedUnmatched++;
+                statistics.Item(row, ImportItemOutcome.Ignored);
                 continue;
             }
 
             if (row.WorkflowStatus is null)
             {
                 unmatched++;
+                statistics.Item(row, ImportItemOutcome.NotApplied);
                 rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, row.IssueId.Value,
                     ImportRejectionReasons.UnknownStatus,
                     "No issue matches the item, and its status is blank or not one Cleanse knows, so no issue was made from it."));
@@ -217,6 +247,7 @@ internal sealed class ApplyImportBatchCommandHandler(
             if (row.Context is null || Text(row.Cph) is not { } itemCph || Text(row.RuleId) is not { } ruleId)
             {
                 unmatched++;
+                statistics.Item(row, ImportItemOutcome.NotApplied);
                 rejections.Add(new ImportJobRejection(job.Id, row.RowNumber, row.IssueId.Value,
                     ImportRejectionReasons.InvalidRow,
                     $"No issue matches the item, and its CPH '{row.Cph?.Trim()}' is not in the form 12/345/6789, so no issue was made from it."));
@@ -232,11 +263,16 @@ internal sealed class ApplyImportBatchCommandHandler(
             }
 
             created++;
+            statistics.Item(row, ImportItemOutcome.Created);
             existing[raised.Id.Value] = raised;
             auditEntries.Add(AuditEntry.ForIssue(
                 raised.Id, new IssueChange(AuditEventKind.IssueCreated, CreationChanges), command.Actor, now, runId));
             applied.Add((row, new HoldingKey(groupId, itemCph)));
         }
+
+        var holdingsInBatch = applied.Select(entry => entry.Key).Distinct().ToList();
+        statistics.Holdings = holdingsInBatch.Count;
+        statistics.HoldingsLocked = holdingsInBatch.Count(IsLocked);
 
         foreach (var holding in applied.GroupBy(entry => entry.Key))
         {
@@ -271,6 +307,7 @@ internal sealed class ApplyImportBatchCommandHandler(
                 if (assignment.IsMaterial)
                 {
                     touched[key] = current;
+                    statistics.AssigneesChanged++;
                     auditEntries.Add(AuditEntry.ForHolding(key, assignment, command.Actor, now, runId));
                 }
 
@@ -294,19 +331,36 @@ internal sealed class ApplyImportBatchCommandHandler(
 
                 var current = HoldingAt(key);
                 var flagged = current.SyncAssistedDigital(yes.Count > 0, now);
+                if (yes.Count > 0)
+                {
+                    statistics.AssistedDigital++;
+                }
+                else
+                {
+                    statistics.NotAssistedDigital++;
+                }
+
                 if (flagged.IsMaterial)
                 {
                     touched[key] = current;
+                    statistics.AssistedDigitalChanged++;
                     auditEntries.Add(AuditEntry.ForHolding(key, flagged, command.Actor, now, runId));
                 }
             }
         }
 
-        var actions = await SpolActionsAsync(applied, Match, command.Actor, now, cancellationToken);
+        var actions = await SpolActionsAsync(applied, Match, statistics, command.Actor, now, cancellationToken);
         var replacing = keys.Where(key => !IsLocked(key)).Select(key => key.Cph).ToList();
         if (actions.Count > 0 || replacing.Count > 0)
         {
-            await activity.SaveSpolActionsAsync(groupId, actions, replacing, cancellationToken);
+            var saved = await activity.SaveSpolActionsAsync(groupId, actions, replacing, cancellationToken);
+            statistics.ActionsAdded = saved.Added;
+            statistics.ActionsRemoved = saved.Removed;
+        }
+
+        foreach (var action in actions)
+        {
+            statistics.Action(action.ActionTypeName);
         }
 
         foreach (var (key, holding) in touched)
@@ -327,6 +381,11 @@ internal sealed class ApplyImportBatchCommandHandler(
             await imports.AddRejectionsAsync(rejections, cancellationToken);
         }
 
+        foreach (var rejection in rejections)
+        {
+            statistics.Report(rejection.Reason);
+        }
+
         var result = new ImportBatchResult(
             rows.Count, matched, unmatched, actions.Count, created, closedUnmatched, locked, noLongerFound);
         var progress = job.RecordProgress(
@@ -341,7 +400,8 @@ internal sealed class ApplyImportBatchCommandHandler(
                 NoLongerFound = result.NoLongerFound,
                 ActionsRecorded = result.ActionsRecorded
             },
-            now);
+            now,
+            statistics.Build());
 
         if (progress.IsFailure)
         {
@@ -360,6 +420,7 @@ internal sealed class ApplyImportBatchCommandHandler(
     private async Task<List<HoldingAction>> SpolActionsAsync(
         IReadOnlyList<(ExternalIssueRow Row, HoldingKey Key)> applied,
         Func<ExternalIssueRow, (KnownUser? User, string? Warning)> match,
+        ImportStatisticsBuilder statistics,
         Actor actor,
         DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -373,7 +434,8 @@ internal sealed class ApplyImportBatchCommandHandler(
             return [];
         }
 
-        var types = await SpolActionTypes.EnsureAsync(codedValues, audit, actor, now, cancellationToken);
+        var (types, added) = await SpolActionTypes.EnsureAsync(codedValues, audit, actor, now, cancellationToken);
+        statistics.ActionTypesAdded(added);
         var actions = new List<HoldingAction>(dated.Count);
         foreach (var same in dated)
         {

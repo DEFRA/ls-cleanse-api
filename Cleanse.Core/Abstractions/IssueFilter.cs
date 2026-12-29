@@ -54,6 +54,9 @@ public sealed record IssueFilter
     /// </summary>
     public bool? AssistedDigital { get; init; }
 
+    /// <summary>True for issues raised from SPOL, false for those the rules raised.</summary>
+    public bool? SpolExclusive { get; init; }
+
     /// <summary>All pairs must match for an issue to be returned.</summary>
     public IReadOnlyDictionary<string, string>? ContextMatches { get; init; }
 

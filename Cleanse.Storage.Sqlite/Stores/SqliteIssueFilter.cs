@@ -97,6 +97,11 @@ internal static class SqliteIssueFilter
             predicates.Add(assistedDigital ? marked : $"NOT {marked}");
         }
 
+        if (filter.SpolExclusive is { } spolExclusive)
+        {
+            predicates.Add(spolExclusive ? "spol_exclusive = 1" : "spol_exclusive = 0");
+        }
+
         if (filter.CreatedAfterUtc is { } createdAfter)
         {
             Add("created_at_utc >= $f_created_after", "$f_created_after", createdAfter.ToText());

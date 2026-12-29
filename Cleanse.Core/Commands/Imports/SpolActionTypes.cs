@@ -21,8 +21,11 @@ internal static class SpolActionTypes
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "SPOL records only calls and letters.")
     };
 
-    /// <summary>Finds each type, adding any that is missing, and audits the adding against <paramref name="actor"/>.</summary>
-    public static async Task<IReadOnlyDictionary<HistoryActionType, CodedValue>> EnsureAsync(
+    /// <summary>
+    /// Finds each type, adding any that is missing, and audits the adding against <paramref name="actor"/>.
+    /// Returns the types, and the names of those it added.
+    /// </summary>
+    public static async Task<(IReadOnlyDictionary<HistoryActionType, CodedValue> Types, IReadOnlyList<string> Added)> EnsureAsync(
         ICodedValueStore store,
         IAuditStore audit,
         Actor actor,
@@ -31,6 +34,7 @@ internal static class SpolActionTypes
     {
         var types = await store.ListAsync(CodedList.ActionType, cancellationToken);
         var found = new Dictionary<HistoryActionType, CodedValue>();
+        var added = new List<string>();
 
         foreach (var kind in new[] { HistoryActionType.PhoneCall, HistoryActionType.LetterSent })
         {
@@ -38,18 +42,19 @@ internal static class SpolActionTypes
             var type = Pick(types, name);
             if (type is null)
             {
-                var added = CodedValue.Create(CodedList.ActionType, name, now).Value;
-                if (await store.AddAsync(added, cancellationToken))
+                var created = CodedValue.Create(CodedList.ActionType, name, now).Value;
+                if (await store.AddAsync(created, cancellationToken))
                 {
-                    type = added;
+                    type = created;
+                    added.Add(created.Name);
                     await audit.AppendAsync(
                         AuditEntry.ForCodedValue(
-                            added.Id,
+                            created.Id,
                             new IssueChange(
                                 AuditEventKind.CodedValueAdded,
                                 [
-                                    new AuditChange(nameof(CodedValue.List), null, added.List.ToWire()),
-                                    new AuditChange(nameof(CodedValue.Name), null, added.Name)
+                                    new AuditChange(nameof(CodedValue.List), null, created.List.ToWire()),
+                                    new AuditChange(nameof(CodedValue.Name), null, created.Name)
                                 ]),
                             actor,
                             now),
@@ -66,7 +71,7 @@ internal static class SpolActionTypes
             found[kind] = type;
         }
 
-        return found;
+        return (found, added);
     }
 
     /// <summary>The one with no category if there is one, as a name is unique among those; otherwise the oldest.</summary>

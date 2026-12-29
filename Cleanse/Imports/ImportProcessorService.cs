@@ -126,6 +126,7 @@ public sealed class ImportProcessorService(
         await RecordSuspectDatesAsync(imports, job, batch, cancellationToken);
         await RecordAssigneeConflictsAsync(imports, job, batch, cancellationToken);
         await RecordSeveralAssigneesAsync(imports, job, batch, cancellationToken);
+        await RecordPreparationAsync(imports, job, batch, cancellationToken);
 
         // Everyone Assigned to names becomes a user before any row is applied, so each holding
         // can be given to its person. Saved after the counts above, which the job also carries.
@@ -247,35 +248,49 @@ public sealed class ImportProcessorService(
         await imports.AddRejectionsAsync(rejections, cancellationToken);
     }
 
-    /// <summary>
-    /// Items with no CPH or rule number, plus the duplicates that lost the collapse. Counted up
-    /// front so the progress percentage can still reach 100.
-    /// </summary>
+    /// <summary>Items with no CPH or rule number, which cannot be matched to anything.</summary>
     private async Task RecordUnkeyedRowsAsync(
         IImportJobStore imports,
         ImportJob job,
         SpolBatch batch,
         CancellationToken cancellationToken)
     {
-        if (batch.Invalid.Count > 0)
-        {
-            var rejections = batch.Invalid
-                .Take(options.MaxRejectionsRecorded)
-                .Select(row => new ImportJobRejection(
-                    job.Id,
-                    row.RowNumber,
-                    null,
-                    ImportRejectionReasons.InvalidRow,
-                    $"Item has no usable key (CPH '{row.Cph ?? "<blank>"}', rule '{row.RuleNo ?? "<blank>"}')."))
-                .ToList();
-
-            await imports.AddRejectionsAsync(rejections, cancellationToken);
-        }
-
-        if (batch.Invalid.Count == 0 && batch.DuplicatesCollapsed == 0)
+        if (batch.Invalid.Count == 0)
         {
             return;
         }
+
+        var rejections = batch.Invalid
+            .Take(options.MaxRejectionsRecorded)
+            .Select(row => new ImportJobRejection(
+                job.Id,
+                row.RowNumber,
+                null,
+                ImportRejectionReasons.InvalidRow,
+                $"Item has no usable key (CPH '{row.Cph ?? "<blank>"}', rule '{row.RuleNo ?? "<blank>"}')."))
+            .ToList();
+
+        await imports.AddRejectionsAsync(rejections, cancellationToken);
+    }
+
+    /// <summary>
+    /// Counts the items with no usable key and the duplicates that lost the collapse up front, so
+    /// the progress percentage can still reach 100, and every warning above, however many the
+    /// report keeps.
+    /// </summary>
+    private async Task RecordPreparationAsync(
+        IImportJobStore imports,
+        ImportJob job,
+        SpolBatch batch,
+        CancellationToken cancellationToken)
+    {
+        ImportCount[] reports =
+        [
+            new(ImportRejectionReasons.InvalidRow, batch.Invalid.Count),
+            new(ImportRejectionReasons.SuspectDate, batch.SuspectDates.Count),
+            new(ImportRejectionReasons.AssigneeConflict, batch.AssigneeConflicts.Count),
+            new(ImportRejectionReasons.AssigneeSeveral, batch.SeveralAssignees.Count)
+        ];
 
         var progress = job.RecordProgress(
             ImportJobCounters.Empty with
@@ -284,7 +299,8 @@ public sealed class ImportProcessorService(
                 Invalid = batch.Invalid.Count,
                 DuplicatesCollapsed = batch.DuplicatesCollapsed
             },
-            clock.GetUtcNow());
+            clock.GetUtcNow(),
+            new ImportStatistics { Reports = [.. reports.Where(report => report.Count > 0)] });
 
         if (progress.IsSuccess)
         {

@@ -380,6 +380,11 @@ public sealed class InMemoryIssueStore : IIssueStore
             return false;
         }
 
+        if (filter.SpolExclusive is { } spolExclusive && snapshot.SpolExclusive != spolExclusive)
+        {
+            return false;
+        }
+
         if (filter.CreatedAfterUtc is { } createdAfter && snapshot.CreatedAtUtc < createdAfter)
         {
             return false;

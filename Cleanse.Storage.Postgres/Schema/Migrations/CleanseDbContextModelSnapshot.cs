@@ -526,6 +526,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at_utc");
 
+                    b.Property<string>("Statistics")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("statistics");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasColumnType("text")

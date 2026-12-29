@@ -95,6 +95,11 @@ internal static class IssueFilterSql
             predicates.Add(assistedDigital ? marked : $"NOT {marked}");
         }
 
+        if (filter.SpolExclusive is { } spolExclusive)
+        {
+            predicates.Add(spolExclusive ? Db.Issue.SpolExclusive : $"NOT {Db.Issue.SpolExclusive}");
+        }
+
         if (filter.CreatedAfterUtc is { } createdAfter)
         {
             Add($"{Db.Issue.CreatedAtUtc} >= @f_created_after",

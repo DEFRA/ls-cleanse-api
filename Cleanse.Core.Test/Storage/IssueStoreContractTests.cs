@@ -662,6 +662,20 @@ public abstract class IssueStoreContractTests
     }
 
     [Fact]
+    public async Task Search_filters_on_whether_SPOL_raised_the_issue()
+    {
+        var store = await SeedAsync(TestData.NewIssue("01/001/0001"), TestData.NewIssue("01/001/0002"));
+        Assert.True(await store.SaveAsync(TestData.SpolIssue("01/001/0003"), 0));
+
+        var fromSpol = await store.SearchAsync(new IssueFilter { SpolExclusive = true });
+        Assert.Equal(TestData.Key("01/001/0003").Value, Assert.Single(fromSpol.Items).Id.Value);
+        Assert.Equal(2, (await store.SearchAsync(new IssueFilter { SpolExclusive = false })).TotalCount);
+
+        var grouped = await store.SearchGroupedAsync(new IssueFilter { SpolExclusive = true }, "cph");
+        Assert.Equal("01/001/0003", Assert.Single(grouped.Items).Key);
+    }
+
+    [Fact]
     public async Task Count_by_status_breaks_down_both_axes_for_one_group()
     {
         var active = TestData.NewIssue("a");

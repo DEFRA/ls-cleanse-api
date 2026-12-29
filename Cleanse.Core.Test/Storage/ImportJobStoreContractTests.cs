@@ -161,7 +161,32 @@ public abstract class ImportJobStoreContractTests
         Assert.True(leased.RecordProgress(
             new ImportJobCounters(0, 40, 30, 5, 3, 2, UsersCreated: 1, IssuesCreated: 4, ClosedUnmatched: 6, Locked: 7,
                 NoLongerFound: 8, ActionsRecorded: 9),
-            Night1.AddMinutes(1)).IsSuccess);
+            Night1.AddMinutes(1),
+            new ImportStatistics
+            {
+                Statuses =
+                [
+                    new ImportStatusOutcome("", null, 1, 0, 0, 0, 0, 0, 1),
+                    new ImportStatusOutcome("Completed", "resolved", 20, 12, 5, 2, 0, 6, 0)
+                ],
+                StatusChanges = [new ImportStatusChange("todo", "resolved", 5)],
+                IssuesOtherwiseChanged = 3,
+                IssuesUnchanged = 4,
+                SpolIssuesMatched = 1,
+                SpolIssuesAtEnd = 12,
+                Holdings = 9,
+                HoldingsLocked = 2,
+                AssigneesChanged = 3,
+                AssistedDigital = 1,
+                NotAssistedDigital = 7,
+                AssistedDigitalChanged = 8,
+                PeopleNamed = 5,
+                ActionTypesAdded = ["Phone call"],
+                Actions = [new ImportCount("Phone call", 9)],
+                ActionsAdded = 6,
+                ActionsRemoved = 1,
+                Reports = [new ImportCount(ImportRejectionReasons.SuspectDate, 1200)]
+            }).IsSuccess);
         await store.SaveAsync(leased);
 
         var stored = (await store.GetAsync(job.Id))!;

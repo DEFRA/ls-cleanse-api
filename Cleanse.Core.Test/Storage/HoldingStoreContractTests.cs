@@ -190,8 +190,11 @@ public abstract class HoldingActivityStoreContractTests
 
         var recordedInCleanse = HoldingAction.Create(Guid.CreateVersion7(Night1), Key, called, TestData.Alice, Night1);
         await store.AddActionsAsync([recordedInCleanse], null);
-        await store.SaveSpolActionsAsync(
-            TestData.Group, [Spol(1, Key, Night1, alice), Spol(2, Key, Night1.AddDays(1)), Spol(3, neighbour, Night1)], [Key.Cph, neighbour.Cph]);
+        Assert.Equal(
+            new SpolActionsSaved(3, 0),
+            await store.SaveSpolActionsAsync(
+                TestData.Group, [Spol(1, Key, Night1, alice), Spol(2, Key, Night1.AddDays(1)), Spol(3, neighbour, Night1)],
+                [Key.Cph, neighbour.Cph]));
 
         Assert.Equal(3, (await store.GetActionsAsync(Key, 10)).Count);
         Assert.Equal(
@@ -199,7 +202,9 @@ public abstract class HoldingActivityStoreContractTests
             Assert.Single(await store.GetActionsAsync(Key, 10), action => action.CreditedUserId is not null).ToSnapshot());
 
         // The first again, now dated earlier and credited to nobody; the second no longer in SPOL.
-        await store.SaveSpolActionsAsync(TestData.Group, [Spol(1, Key, Night1.AddHours(-1))], [Key.Cph]);
+        Assert.Equal(
+            new SpolActionsSaved(0, 1),
+            await store.SaveSpolActionsAsync(TestData.Group, [Spol(1, Key, Night1.AddHours(-1))], [Key.Cph]));
 
         var kept = await store.GetActionsAsync(Key, 10);
         Assert.Equal(
@@ -208,7 +213,7 @@ public abstract class HoldingActivityStoreContractTests
         Assert.Single(await store.GetActionsAsync(neighbour, 10));
 
         // Nothing at the holdings not being replaced is removed.
-        await store.SaveSpolActionsAsync(TestData.Group, [], []);
+        Assert.Equal(new SpolActionsSaved(0, 0), await store.SaveSpolActionsAsync(TestData.Group, [], []));
         Assert.Equal(2, (await store.GetActionsAsync(Key, 10)).Count);
     }
 }

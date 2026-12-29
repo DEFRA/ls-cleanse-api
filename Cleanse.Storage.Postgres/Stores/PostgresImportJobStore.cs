@@ -209,7 +209,8 @@ internal sealed class PostgresImportJobStore(CleanseDbContext db) : IImportJobSt
         row.Version,
         row.TenantId,
         row.ClientId,
-        row.DatasetId));
+        row.DatasetId,
+        RowMappings.DeserialiseStatistics(row.Statistics)));
 
     private static ImportJobRow ToRow(ImportJobSnapshot snapshot) => new()
     {
@@ -233,6 +234,7 @@ internal sealed class PostgresImportJobStore(CleanseDbContext db) : IImportJobSt
         Locked = snapshot.Counters.Locked,
         NoLongerFound = snapshot.Counters.NoLongerFound,
         ActionsRecorded = snapshot.Counters.ActionsRecorded,
+        Statistics = RowMappings.SerialiseStatistics(snapshot.Statistics),
         RequestedBy = snapshot.RequestedBy,
         CreatedAtUtc = snapshot.CreatedAtUtc,
         StartedAtUtc = snapshot.StartedAtUtc,

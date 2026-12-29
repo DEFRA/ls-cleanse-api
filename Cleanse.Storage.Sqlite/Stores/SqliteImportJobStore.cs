@@ -11,7 +11,7 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
         "id, group_id, file_name, blob_key, status, total_rows, processed_rows, matched, " +
         "unmatched, duplicates_collapsed, invalid, requested_by, created_at_utc, started_at_utc, " +
         "finished_at_utc, heartbeat_at_utc, failure_reason, version, tenant_id, client_id, dataset_id, users_created, " +
-        "issues_created, closed_unmatched, locked, no_longer_found, actions_recorded";
+        "issues_created, closed_unmatched, locked, no_longer_found, actions_recorded, statistics";
 
     public async Task<ImportJob?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -36,7 +36,7 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
                     $matched, $unmatched, $duplicates_collapsed, $invalid, $requested_by,
                     $created_at_utc, $started_at_utc, $finished_at_utc, $heartbeat_at_utc,
                     $failure_reason, $version, $tenant_id, $client_id, $dataset_id, $users_created,
-                    $issues_created, $closed_unmatched, $locked, $no_longer_found, $actions_recorded)
+                    $issues_created, $closed_unmatched, $locked, $no_longer_found, $actions_recorded, $statistics)
             """;
         Bind(command, job.ToSnapshot());
 
@@ -72,6 +72,7 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
                 locked = $locked,
                 no_longer_found = $no_longer_found,
                 actions_recorded = $actions_recorded,
+                statistics = $statistics,
                 started_at_utc = $started_at_utc,
                 finished_at_utc = $finished_at_utc,
                 heartbeat_at_utc = $heartbeat_at_utc,
@@ -336,7 +337,8 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
         reader.GetInt32(17),
         reader.IsDBNull(18) ? null : reader.GetString(18),
         reader.IsDBNull(19) ? null : reader.GetString(19),
-        reader.IsDBNull(20) ? null : Guid.Parse(reader.GetString(20))));
+        reader.IsDBNull(20) ? null : Guid.Parse(reader.GetString(20)),
+        reader.IsDBNull(27) ? null : SqliteMappings.DeserialiseStatistics(reader.GetString(27))));
 
     private static void Bind(SqliteCommand command, ImportJobSnapshot snapshot)
     {
@@ -353,6 +355,7 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
         command.Bind("$locked", snapshot.Counters.Locked);
         command.Bind("$no_longer_found", snapshot.Counters.NoLongerFound);
         command.Bind("$actions_recorded", snapshot.Counters.ActionsRecorded);
+        command.Bind("$statistics", SqliteMappings.SerialiseStatistics(snapshot.Statistics));
         command.Bind("$status", snapshot.Status.ToString());
         command.Bind("$total_rows", snapshot.Counters.TotalRows);
         command.Bind("$processed_rows", snapshot.Counters.ProcessedRows);

@@ -270,9 +270,10 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
     }
 
     /// <summary>
-    /// Mirrors the SpolImportRules migration: issues raised from SPOL, the holding's SPOL lock and
-    /// assisted digital flag, actions recorded from SPOL, the import's new counts, and where the
-    /// dashboard's actions start. Every column is new and empty or zero, so nothing is copied.
+    /// Mirrors the SpolImportRules and ImportStatistics migrations: issues raised from SPOL, the
+    /// holding's SPOL lock and assisted digital flag, actions recorded from SPOL, the import's new
+    /// counts and its report, and where the dashboard's actions start. Every column is new and
+    /// empty or zero, so nothing is copied.
     /// </summary>
     private static async Task UpgradeSpolImportRulesAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
@@ -289,7 +290,8 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
                 ("closed_unmatched", "INTEGER NOT NULL DEFAULT 0"),
                 ("locked", "INTEGER NOT NULL DEFAULT 0"),
                 ("no_longer_found", "INTEGER NOT NULL DEFAULT 0"),
-                ("actions_recorded", "INTEGER NOT NULL DEFAULT 0")
+                ("actions_recorded", "INTEGER NOT NULL DEFAULT 0"),
+                ("statistics", "TEXT NULL")
             ]),
             ("mi_refresh", [("activity_from_utc", "TEXT NULL")])
         })

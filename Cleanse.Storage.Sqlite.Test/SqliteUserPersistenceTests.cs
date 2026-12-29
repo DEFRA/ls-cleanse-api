@@ -35,7 +35,7 @@ public sealed class SqliteUserPersistenceTests
                 schema = schema.Replace("'resolved', 'nonactionable'", "'resolved', 'ignored', 'nonactionable'", StringComparison.Ordinal);
                 // And before SPOL items could raise issues, or import jobs count what that does.
                 schema = Regex.Replace(schema, @",\s*-- 1 for an issue raised from the SPOL dataset[^\n]*\n\s*spol_exclusive[^\n]*", "");
-                schema = Regex.Replace(schema, @",\s*issues_created\s+INTEGER NOT NULL DEFAULT 0,\s*closed_unmatched[\s\S]*?actions_recorded\s+INTEGER NOT NULL DEFAULT 0", "");
+                schema = Regex.Replace(schema, @",\s*issues_created\s+INTEGER NOT NULL DEFAULT 0,\s*closed_unmatched[\s\S]*?actions_recorded\s+INTEGER NOT NULL DEFAULT 0,\s*statistics\s+TEXT\s+NULL", "");
                 Assert.DoesNotContain("spol_exclusive", schema, StringComparison.Ordinal);
                 Assert.DoesNotContain("actions_recorded", schema, StringComparison.Ordinal);
                 // The users table as the first release of the directory created it.

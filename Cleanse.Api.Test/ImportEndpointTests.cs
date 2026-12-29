@@ -411,6 +411,37 @@ public class ImportEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal((0, 1), (again.GetProperty("issuesCreated").GetInt32(), again.GetProperty("matched").GetInt32()));
         Assert.Equal(issue.GetProperty("version").GetInt32(),
             (await (await client.GetAsync($"/v1/issues/{Uri.EscapeDataString(id)}")).ReadJsonAsync()).GetProperty("version").GetInt32());
+
+        // The report says what became of each SPOL status, both times.
+        static string[] Statuses(JsonElement job) =>
+        [
+            .. job.GetProperty("statistics").GetProperty("statuses").EnumerateArray().Select(status => string.Join(' ',
+                status.GetProperty("spolStatus").GetString(),
+                status.GetProperty("cleanseStatus").GetString() ?? "none",
+                status.GetProperty("items").GetInt32(),
+                status.GetProperty("applied").GetInt32(),
+                status.GetProperty("created").GetInt32(),
+                status.GetProperty("notApplied").GetInt32()))
+        ];
+        Assert.Equal(["In progress todo 1 0 1 0", "New todo 1 0 0 1", "Archived none 1 0 0 1"], Statuses(finished));
+        Assert.Equal(["In progress todo 1 1 0 0", "New todo 1 0 0 1", "Archived none 1 0 0 1"], Statuses(again));
+        var statistics = finished.GetProperty("statistics");
+        Assert.Equal(1, statistics.GetProperty("spolIssuesAtEnd").GetInt32());
+        Assert.Equal(
+            ["invalid_row 1", "unknown_status 1"],
+            statistics.GetProperty("reports").EnumerateArray()
+                .Select(report => $"{report.GetProperty("name").GetString()} {report.GetProperty("count").GetInt32()}"));
+        Assert.Equal(
+            (1, 1),
+            (again.GetProperty("statistics").GetProperty("spolIssuesMatched").GetInt32(),
+                again.GetProperty("statistics").GetProperty("spolIssuesAtEnd").GetInt32()));
+
+        // And the issues raised from SPOL can be listed apart.
+        var fromSpol = await (await client.GetAsync($"/v1/issues?groupId={group}&spolExclusive=true")).ReadJsonAsync();
+        Assert.Equal(id, Assert.Single(fromSpol.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        Assert.Equal(0, (await (await client.GetAsync($"/v1/issues?groupId={group}&spolExclusive=false")).ReadJsonAsync())
+            .GetProperty("totalCount").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/v1/issues?groupId={group}&spolExclusive=maybe")).StatusCode);
     }
 
     [Fact]

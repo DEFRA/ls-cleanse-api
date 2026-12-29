@@ -186,4 +186,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0020-import-statistics" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>An import keeps its report in full: what became of the items by SPOL status, the status changes it made, and its holdings, actions and report entries. Adds an empty column; earlier imports keep only their counts.</comment>
+        <sqlFile path="sql/0020_import_statistics.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

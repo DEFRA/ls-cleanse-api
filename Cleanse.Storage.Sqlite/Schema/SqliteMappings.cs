@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Domain.Imports;
 using Microsoft.Data.Sqlite;
 
 namespace Cleanse.Storage.Sqlite.Schema;
@@ -45,6 +46,12 @@ internal static class SqliteMappings
         string.IsNullOrWhiteSpace(json)
             ? []
             : JsonSerializer.Deserialize<List<AuditChange>>(json, Json) ?? [];
+
+    public static string? SerialiseStatistics(ImportStatistics? statistics) =>
+        statistics is null ? null : JsonSerializer.Serialize(statistics, Json);
+
+    public static ImportStatistics? DeserialiseStatistics(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ImportStatistics>(json, Json);
 
     public static Actor RebuildActor(string id, string displayName, string kind) =>
         Enum.Parse<ActorKind>(kind, ignoreCase: true) == ActorKind.System
