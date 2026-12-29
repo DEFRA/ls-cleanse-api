@@ -156,7 +156,10 @@ public sealed class InMemoryIssueStore : IIssueStore
         foreach (var issue in issues)
         {
             var snapshot = issue.ToSnapshot();
-            _issues[snapshot.Id] = snapshot;
+            _issues.AddOrUpdate(
+                snapshot.Id,
+                snapshot,
+                (_, current) => current.SpolExclusive && !snapshot.SpolExclusive ? current : snapshot);
         }
 
         return Task.CompletedTask;
@@ -176,6 +179,7 @@ public sealed class InMemoryIssueStore : IIssueStore
         foreach (var snapshot in _issues.Values)
         {
             if (snapshot.Status != IssueStatus.Active ||
+                snapshot.SpolExclusive ||
                 !string.Equals(snapshot.GroupId, groupId, StringComparison.Ordinal) ||
                 string.Equals(snapshot.RunId, currentRunId, StringComparison.Ordinal))
             {
@@ -349,7 +353,8 @@ public sealed class InMemoryIssueStore : IIssueStore
             return false;
         }
 
-        var holding = filter.AssignedTo is not null || filter.AssignedUserId is not null || filter.Unassigned is not null
+        var holding = filter.AssignedTo is not null || filter.AssignedUserId is not null ||
+                      filter.Unassigned is not null || filter.AssistedDigital is not null
             ? HoldingOf(snapshot)
             : null;
 
@@ -366,6 +371,11 @@ public sealed class InMemoryIssueStore : IIssueStore
 
         if (filter.Unassigned is { } unassigned &&
             (holding?.AssignedUserId is null && string.IsNullOrWhiteSpace(holding?.AssignedTo)) != unassigned)
+        {
+            return false;
+        }
+
+        if (filter.AssistedDigital is { } assistedDigital && (holding?.AssistedDigital == true) != assistedDigital)
         {
             return false;
         }
@@ -391,6 +401,7 @@ public sealed class InMemoryIssueStore : IIssueStore
         }
 
         if (filter.MinimumAge is { } minimumAge &&
+            !snapshot.SpolExclusive &&
             (snapshot.CreatedAtUtc > minimumAge.RaisedByUtc ||
              (snapshot.DeactivatedAtUtc is { } deactivated && deactivated - snapshot.CreatedAtUtc < minimumAge.Age)))
         {

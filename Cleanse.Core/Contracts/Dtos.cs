@@ -4,7 +4,9 @@ namespace Cleanse.Core.Contracts;
 
 /// <summary>Read model for an issue. Statuses are wire strings, not enums, so the eventual API
 /// contract is stable even if the enum members are reordered. The assignment fields report the
-/// issue's holding's assignee, because issues are no longer assigned one by one.</summary>
+/// issue's holding's assignee, because issues are no longer assigned one by one, and
+/// <see cref="AssistedDigital"/> is its holding's too. <see cref="SpolExclusive"/> marks an issue
+/// raised from the SPOL dataset rather than by the rules.</summary>
 public sealed record IssueDto(
     string Id,
     string GroupId,
@@ -28,7 +30,9 @@ public sealed record IssueDto(
     string? AssignedUserFullName = null,
     DateTimeOffset? AssignmentDetachedAtUtc = null,
     Guid? OutcomeReasonId = null,
-    string? OutcomeReason = null);
+    string? OutcomeReason = null,
+    bool SpolExclusive = false,
+    bool? AssistedDigital = null);
 
 /// <summary>
 /// The matching issues at one CPH. Issues without a CPH share the empty CPH. The holding fields
@@ -42,9 +46,14 @@ public sealed record CphIssuesDto(
     string? HoldingStatus = null,
     string? AssignedTo = null,
     Guid? AssignedUserId = null,
-    DateTimeOffset? SuppressedUntilUtc = null);
+    DateTimeOffset? SuppressedUntilUtc = null,
+    bool? AssistedDigital = null);
 
-/// <summary>A holding's assignment. Version is 0 until something has been recorded against it.</summary>
+/// <summary>
+/// A holding's assignment and assisted digital flag. Version is 0 until something has been
+/// recorded against it. <see cref="SpolLockedAtUtc"/> is when it was first changed in Cleanse,
+/// after which SPOL imports leave it and its issues alone.
+/// </summary>
 public sealed record HoldingDto(
     string GroupId,
     string Cph,
@@ -52,7 +61,9 @@ public sealed record HoldingDto(
     Guid? AssignedUserId,
     string? AssignedUserFullName,
     DateTimeOffset? AssignmentDetachedAtUtc,
-    int Version);
+    int Version,
+    bool? AssistedDigital = null,
+    DateTimeOffset? SpolLockedAtUtc = null);
 
 /// <summary>
 /// Everything the holding page shows. <see cref="Status"/> is worked out from <see cref="Issues"/>;
@@ -70,7 +81,9 @@ public sealed record HoldingDetailDto(
     int Version,
     IReadOnlyList<IssueDto> Issues,
     IReadOnlyList<HoldingNoteDto> Notes,
-    IReadOnlyList<HoldingEventDto> History);
+    IReadOnlyList<HoldingEventDto> History,
+    bool? AssistedDigital = null,
+    DateTimeOffset? SpolLockedAtUtc = null);
 
 /// <summary>
 /// A note on a holding. <see cref="Context"/> says what it was written with, if anything.
@@ -87,8 +100,9 @@ public sealed record HoldingNoteDto(
 
 /// <summary>
 /// One entry in a holding's history. <see cref="Kind"/> is <c>actions-recorded</c>,
-/// <c>assignment-changed</c>, <c>status-changed</c> or <c>contact</c> (a SPOL contact date), and
-/// says which of the optional fields apply.
+/// <c>assignment-changed</c>, <c>assisted-digital-changed</c>, <c>status-changed</c> or
+/// <c>contact</c> (a SPOL contact date recorded before contact dates became actions), and says
+/// which of the optional fields apply. Actions from SPOL name who they are credited to as the actor.
 /// </summary>
 public sealed record HoldingEventDto(
     string Kind,
@@ -102,16 +116,19 @@ public sealed record HoldingEventDto(
     DateTimeOffset? SuppressedUntilUtc,
     string? AssignedTo,
     IReadOnlyList<string> Actions,
-    string? Detail);
+    string? Detail,
+    bool? AssistedDigital = null);
 
 public static class HoldingEventKinds
 {
     public const string ActionsRecorded = "actions-recorded";
     public const string AssignmentChanged = "assignment-changed";
+    public const string AssistedDigitalChanged = "assisted-digital-changed";
     public const string StatusChanged = "status-changed";
     public const string Contact = "contact";
 
-    public static readonly IReadOnlyList<string> All = [ActionsRecorded, AssignmentChanged, StatusChanged, Contact];
+    public static readonly IReadOnlyList<string> All =
+        [ActionsRecorded, AssignmentChanged, AssistedDigitalChanged, StatusChanged, Contact];
 }
 
 public sealed record RecordedHoldingActionsDto(Guid BatchId, IReadOnlyList<string> Actions, HoldingNoteDto? Note);

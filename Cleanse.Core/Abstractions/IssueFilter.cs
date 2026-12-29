@@ -48,6 +48,12 @@ public sealed record IssueFilter
     /// <summary>Issues whose holding has neither a known user nor a nonblank assignee.</summary>
     public bool? Unassigned { get; init; }
 
+    /// <summary>
+    /// True for issues whose holding is marked assisted digital, false for every other issue,
+    /// including those at a holding nobody has said either way about.
+    /// </summary>
+    public bool? AssistedDigital { get; init; }
+
     /// <summary>All pairs must match for an issue to be returned.</summary>
     public IReadOnlyDictionary<string, string>? ContextMatches { get; init; }
 
@@ -59,7 +65,8 @@ public sealed record IssueFilter
 
     public DateTimeOffset? UpdatedBeforeUtc { get; init; }
 
-    /// <summary>Leaves out issues that have not yet reached this age, and those the rules closed before they did.</summary>
+    /// <summary>Leaves out issues that have not yet reached this age, and those the rules closed before they did.
+    /// An issue raised from SPOL is always old enough: SPOL had it before Cleanse did.</summary>
     public IssueAgeThreshold? MinimumAge { get; init; }
 
     /// <summary>Case-insensitive match across the id, notes and context values.</summary>

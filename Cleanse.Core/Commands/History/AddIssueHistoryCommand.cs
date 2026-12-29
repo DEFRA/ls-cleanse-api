@@ -1,4 +1,5 @@
 using Cleanse.Core.Abstractions;
+using Cleanse.Core.Commands.Holdings;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
 
@@ -6,7 +7,8 @@ namespace Cleanse.Core.Commands.History;
 
 /// <summary>
 /// Records a human case action against an issue. Separate from the audit trail: this is what
-/// somebody did about the anomaly, not what the system did to the record.
+/// somebody did about the anomaly, not what the system did to the record. Recording one locks
+/// the issue's holding against SPOL imports.
 /// </summary>
 public sealed record AddIssueHistoryCommand(
     IssueId IssueId,
@@ -18,6 +20,7 @@ internal sealed class AddIssueHistoryCommandHandler(
     IIssueStore issues,
     IIssueHistoryStore history,
     IAuditStore audit,
+    SpolLock spolLock,
     TimeProvider clock)
     : ICommandHandler<AddIssueHistoryCommand, IssueHistoryEntryDto>
 {
@@ -44,6 +47,7 @@ internal sealed class AddIssueHistoryCommandHandler(
             command.IssueId, command.ActionType, command.Comments, command.Actor, now);
 
         await history.AddAsync(entry, cancellationToken);
+        await spolLock.LockAsync([issue], now, cancellationToken);
         await audit.AppendAsync(
             AuditEntry.ForIssue(
                 command.IssueId,

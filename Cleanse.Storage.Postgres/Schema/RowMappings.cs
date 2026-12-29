@@ -37,7 +37,8 @@ internal static class RowMappings
         DeactivatedAtUtc = snapshot.DeactivatedAtUtc,
         Version = snapshot.Version,
         OutcomeReasonId = snapshot.OutcomeReasonId,
-        OutcomeReason = snapshot.OutcomeReasonName
+        OutcomeReason = snapshot.OutcomeReasonName,
+        SpolExclusive = snapshot.SpolExclusive
     };
 
     public static Issue ToDomain(this IssueRow row) => Issue.FromSnapshot(new IssueSnapshot(
@@ -63,7 +64,8 @@ internal static class RowMappings
         row.AssignedUserFullName,
         row.AssignmentDetachedAtUtc,
         row.OutcomeReasonId,
-        row.OutcomeReason));
+        row.OutcomeReason,
+        row.SpolExclusive));
 
     public static HoldingRow ToRow(this HoldingSnapshot snapshot) => new()
     {
@@ -75,7 +77,9 @@ internal static class RowMappings
         AssignmentDetachedAtUtc = snapshot.AssignmentDetachedAtUtc,
         CreatedAtUtc = snapshot.CreatedAtUtc,
         UpdatedAtUtc = snapshot.UpdatedAtUtc,
-        Version = snapshot.Version
+        Version = snapshot.Version,
+        SpolLockedAtUtc = snapshot.SpolLockedAtUtc,
+        AssistedDigital = snapshot.AssistedDigital
     };
 
     public static Holding ToDomain(this HoldingRow row) => Holding.FromSnapshot(new HoldingSnapshot(
@@ -87,7 +91,9 @@ internal static class RowMappings
         row.AssignmentDetachedAtUtc,
         row.CreatedAtUtc,
         row.UpdatedAtUtc,
-        row.Version));
+        row.Version,
+        row.SpolLockedAtUtc,
+        row.AssistedDigital));
 
     public static HoldingNoteRow ToRow(this HoldingNoteSnapshot snapshot) => new()
     {
@@ -122,7 +128,10 @@ internal static class RowMappings
         CreatedAtUtc = snapshot.CreatedAtUtc,
         CreatedById = snapshot.CreatedBy.Id,
         CreatedByDisplayName = snapshot.CreatedBy.DisplayName,
-        CreatedByKind = snapshot.CreatedBy.Kind.ToString()
+        CreatedByKind = snapshot.CreatedBy.Kind.ToString(),
+        Source = snapshot.Source,
+        CreditedUserId = snapshot.CreditedUserId,
+        CreditedUserName = snapshot.CreditedUserName
     };
 
     public static HoldingAction ToDomain(this HoldingActionRow row) => HoldingAction.FromSnapshot(new HoldingActionSnapshot(
@@ -133,7 +142,10 @@ internal static class RowMappings
         row.ActionTypeId,
         row.ActionTypeName,
         row.CreatedAtUtc,
-        RebuildActor(row.CreatedById, row.CreatedByDisplayName, row.CreatedByKind)));
+        RebuildActor(row.CreatedById, row.CreatedByDisplayName, row.CreatedByKind),
+        row.Source,
+        row.CreditedUserId,
+        row.CreditedUserName));
 
     public static CodedValueRow ToRow(this CodedValueSnapshot snapshot) => new()
     {

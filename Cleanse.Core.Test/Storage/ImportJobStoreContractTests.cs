@@ -158,7 +158,10 @@ public abstract class ImportJobStoreContractTests
         Assert.True(await store.TryCreateAsync(job));
 
         var leased = (await store.LeaseNextPendingAsync(Night1))!;
-        Assert.True(leased.RecordProgress(new ImportJobCounters(0, 40, 30, 5, 3, 2), Night1.AddMinutes(1)).IsSuccess);
+        Assert.True(leased.RecordProgress(
+            new ImportJobCounters(0, 40, 30, 5, 3, 2, UsersCreated: 1, IssuesCreated: 4, ClosedUnmatched: 6, Locked: 7,
+                NoLongerFound: 8, ActionsRecorded: 9),
+            Night1.AddMinutes(1)).IsSuccess);
         await store.SaveAsync(leased);
 
         var stored = (await store.GetAsync(job.Id))!;

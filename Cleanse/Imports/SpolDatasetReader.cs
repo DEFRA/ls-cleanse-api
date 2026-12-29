@@ -8,20 +8,33 @@ namespace Cleanse.Api.Imports;
 /// Reads a dataset's rows as the import applies them. Everything is taken literally from the
 /// columns: no meaning is inferred from the free-text notes, so the import never asserts more than
 /// the source says. Dates carry their offsets, so they are the same moments the file upload gave
-/// them, and the history they become has the same ids.
+/// them. The contact dates become actions; the CTS, SAM and FSA columns are kept as the details of
+/// an issue raised from SPOL.
 /// </summary>
 public static class SpolDatasetReader
 {
     /// <summary>Who the import's changes are recorded against, and its history's source.</summary>
     public const string Source = "spol";
 
-    // The history's column names, as the file upload's headers gave them: they are part of its ids.
+    // Each contact date column, and the action a date in it records.
     private static readonly (string Column, HistoryActionType Action, Func<SpolDatasetRowDto, string?> Value)[] ContactColumns =
     [
         ("1st Contact Date", HistoryActionType.PhoneCall, row => row.FirstContactDate),
         ("2nd Contact Date", HistoryActionType.PhoneCall, row => row.SecondContactDate),
         ("3rd Contact Date", HistoryActionType.PhoneCall, row => row.ThirdContactDate),
         ("Letter/email sent", HistoryActionType.LetterSent, row => row.LetterEmailSent)
+    ];
+
+    // The CTS and SAM context keys are the ones the holding page shows in its CTS and SAM columns.
+    private static readonly (string Key, Func<SpolDatasetRowDto, string?> Value)[] DetailColumns =
+    [
+        ("ctsEmail", row => row.EmailCts),
+        ("samEmail", row => row.EmailSam),
+        ("ctsTelNumbers", row => row.TelNumbersCts),
+        ("samTelNumbers", row => row.TelNumbersSam),
+        ("ctsCorrespondenceAddress", row => row.CorrespondenceAddressCts),
+        ("samCorrespondenceAddress", row => row.CorrespondenceAddressSam),
+        ("fsaNumber", row => row.FsaNumber)
     ];
 
     public static IEnumerable<SpolRow> Read(IEnumerable<SpolDatasetItem> items, string groupId)
@@ -49,12 +62,24 @@ public static class SpolDatasetReader
         }
 
         var people = People(row.AssignedName, row.AssignedEmail);
+        var details = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, value) in DetailColumns)
+        {
+            if (Text(value(row)) is { } text)
+            {
+                details[key] = text;
+            }
+        }
+
         return new SpolRow
         {
             RowNumber = itemId,
             GroupId = groupId,
             Cph = Text(row.Cph),
             RuleNo = Text(row.RuleNo),
+            RuleName = Text(row.RuleName),
+            ErrorCode = Text(row.ErrorCode),
+            ErrorDescription = Text(row.ErrorCodeDescription),
             Status = Text(row.Status),
             Notes = Text(row.Notes),
             HasAssignee = true,
@@ -64,7 +89,14 @@ public static class SpolDatasetReader
             Priority = Text(row.Priority),
             DateReceived = SpolDatasetRows.TryParseDate(row.DateReceived, out var received) ? received : null,
             DateComplete = SpolDatasetRows.TryParseDate(row.DateComplete, out var complete) ? complete : null,
-            Contacts = contacts
+            Contacts = contacts,
+            AssistedDigital = Text(row.AssistedDigital)?.ToLowerInvariant() switch
+            {
+                "yes" => true,
+                "no" => false,
+                _ => null
+            },
+            Details = details
         };
     }
 

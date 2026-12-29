@@ -267,7 +267,12 @@ public sealed class UserEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.Equal(HttpStatusCode.NotFound,
             (await client.PutAsJsonAsync(route, new { groupId = group, cph = "no-such-cph", userId = user.Id })).StatusCode);
 
-        var payload = new { groupId = group, cph, userId = user.Id, expectedVersion = 0 };
+        // The seed's note locked the holding against SPOL imports, and locking it moved its version on.
+        var seeded = await (await client.GetAsync($"/v1/holdings?groupId={group}&cph={cph}")).ReadJsonAsync();
+        Assert.Equal(System.Text.Json.JsonValueKind.String, seeded.GetProperty("spolLockedAtUtc").ValueKind);
+        var version = seeded.GetProperty("version").GetInt32();
+
+        var payload = new { groupId = group, cph, userId = user.Id, expectedVersion = version };
         var assignedResponse = await client.PutAsJsonAsync(route, payload);
         Assert.Equal(HttpStatusCode.OK, assignedResponse.StatusCode);
         var assigned = await assignedResponse.ReadJsonAsync();
@@ -275,14 +280,14 @@ public sealed class UserEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.Equal(user.FullName, assigned.GetProperty("assignedTo").GetString());
         Assert.Equal(user.FullName, assigned.GetProperty("assignedUserFullName").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.String, assigned.GetProperty("assignmentDetachedAtUtc").ValueKind);
-        Assert.Equal(1, assigned.GetProperty("version").GetInt32());
+        Assert.Equal(version + 1, assigned.GetProperty("version").GetInt32());
 
         var conflict = await client.PutAsJsonAsync(route, payload);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
         Assert.Equal("holding.concurrency_conflict", (await conflict.ReadJsonAsync()).GetProperty("code").GetString());
         var repeated = await (await client.PutAsJsonAsync(route,
-            new { groupId = group, cph, userId = user.Id, expectedVersion = 1 })).ReadJsonAsync();
-        Assert.Equal(1, repeated.GetProperty("version").GetInt32());
+            new { groupId = group, cph, userId = user.Id, expectedVersion = version + 1 })).ReadJsonAsync();
+        Assert.Equal(version + 1, repeated.GetProperty("version").GetInt32());
 
         // Every issue at the holding reports its assignee.
         var issue = await (await client.GetAsync($"/v1/issues/{issueId}")).ReadJsonAsync();
@@ -297,7 +302,7 @@ public sealed class UserEndpointTests(ApiFactory factory) : IClassFixture<ApiFac
         Assert.Equal(System.Text.Json.JsonValueKind.Null, unassigned.GetProperty("assignedUserId").ValueKind);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, unassigned.GetProperty("assignedTo").ValueKind);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, unassigned.GetProperty("assignedUserFullName").ValueKind);
-        Assert.Equal(2, unassigned.GetProperty("version").GetInt32());
+        Assert.Equal(version + 2, unassigned.GetProperty("version").GetInt32());
     }
 
     [Fact]

@@ -25,7 +25,7 @@ public static class HoldingEndpoints
         group.MapGet(string.Empty, Get)
             .WithName("GetHolding")
             .WithSummary("Everything recorded about one holding.")
-            .WithDescription("Every issue at the CPH, open ones first, with the holding's status, assignee, notes and history, newest first. The status is worked out from the active issues: in-progress if any is In progress, else todo if any is To do, else suppressed if any is suppressed, else closed. 404 when no issue in the group has the CPH.")
+            .WithDescription("Every issue at the CPH, open ones first, with the holding's status, assignee, assisted digital flag, notes and history, newest first. The status is worked out from the active issues: in-progress if any is In progress, else todo if any is To do, else suppressed if any is suppressed, else closed. spolLockedAtUtc is when the holding, or one of its issues, was first changed in Cleanse: from then on SPOL imports change nothing about it. 404 when no issue in the group has the CPH.")
             .Produces<HoldingDetailDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -33,8 +33,18 @@ public static class HoldingEndpoints
         group.MapPut("/assignee", Assign)
             .WithName("AssignHolding")
             .WithSummary("Assign a holding to a known user, or unassign it.")
-            .WithDescription("A null userId unassigns. From then on the assignment belongs to Cleanse, and SPOL imports leave it alone. expectedVersion is the holding's version, 0 for one with nothing recorded yet." + ActingUserNote)
+            .WithDescription("A null userId unassigns. From then on SPOL imports leave the holding and its issues alone. expectedVersion is the holding's version, 0 for one with nothing recorded yet." + ActingUserNote)
             .RequireAuthorization(CleansePolicies.UserDirectory)
+            .Produces<HoldingDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        group.MapPut("/assisted-digital", SetAssistedDigital)
+            .WithName("SetHoldingAssistedDigital")
+            .WithSummary("Say whether a holding's keeper is assisted digital.")
+            .WithDescription("From then on SPOL imports leave the holding and its issues alone, so SPOL's Assisted Digital no longer replaces it. expectedVersion is the holding's version, 0 for one with nothing recorded yet; 409 when it has changed since." + ActingUserNote)
             .Produces<HoldingDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -44,7 +54,7 @@ public static class HoldingEndpoints
         group.MapPost("/notes", AddNote)
             .WithName("AddHoldingNote")
             .WithSummary("Add a note to a holding.")
-            .WithDescription("Notes are only ever added, never edited or removed." + ActingUserNote)
+            .WithDescription("Notes are only ever added, never edited or removed. Adding one locks the holding against SPOL imports." + ActingUserNote)
             .Produces<HoldingNoteDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -53,7 +63,7 @@ public static class HoldingEndpoints
         group.MapPost("/actions", RecordActions)
             .WithName("RecordHoldingActions")
             .WithSummary("Record what was done about a holding.")
-            .WithDescription("One action per action type, all recorded together, with an optional note. Types must be active entries in the action-types list. Recording actions never changes an issue." + ActingUserNote)
+            .WithDescription("One action per action type, all recorded together, with an optional note. Types must be active entries in the action-types list. Recording actions never changes an issue, but locks the holding against SPOL imports." + ActingUserNote)
             .Produces<RecordedHoldingActionsDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -62,7 +72,7 @@ public static class HoldingEndpoints
         group.MapPost("/workflow-status", UpdateIssues)
             .WithName("UpdateHoldingIssues")
             .WithSummary("Give several of a holding's issues one new status.")
-            .WithDescription("All the issues change or none do. suppressed needs suppressUntilUtc; resolved may, and nonactionable (Can't resolve) must, name a reasonId from resolved-reasons or cant-resolve-reasons. 409 when an issue has changed since the page showed it; the problem's subject names the issue." + ActingUserNote)
+            .WithDescription("All the issues change or none do. suppressed needs suppressUntilUtc; resolved may, and nonactionable (Can't resolve) must, name a reasonId from resolved-reasons or cant-resolve-reasons. 409 when an issue has changed since the page showed it; the problem's subject names the issue. A change locks the holding against SPOL imports." + ActingUserNote)
             .Produces<HoldingIssuesUpdatedDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -127,6 +137,30 @@ public static class HoldingEndpoints
         var (key, actor) = target.Value;
         var result = await dispatcher.SendAsync(
             new AssignHoldingCommand(key, request.UserId, actor, request.ExpectedVersion),
+            cancellationToken);
+        return result.ToHttpResult();
+    }
+
+    private static async Task<IResult> SetAssistedDigital(
+        SetHoldingAssistedDigitalRequest request,
+        HttpContext context,
+        ICleanseDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var target = await TargetAsync(request.GroupId, request.Cph, context, cancellationToken);
+        if (target.IsFailure)
+        {
+            return target.Error.ToProblem();
+        }
+
+        if (request.AssistedDigital is not { } assistedDigital)
+        {
+            return DomainErrors.Validation("Say whether the keeper is assisted digital: true or false.").ToProblem();
+        }
+
+        var (key, actor) = target.Value;
+        var result = await dispatcher.SendAsync(
+            new SetHoldingAssistedDigitalCommand(key, assistedDigital, actor, request.ExpectedVersion),
             cancellationToken);
         return result.ToHttpResult();
     }

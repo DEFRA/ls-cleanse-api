@@ -266,6 +266,8 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.CreatedAtUtc).HasColumnName(Db.Holding.CreatedAtUtc);
             entity.Property(e => e.UpdatedAtUtc).HasColumnName(Db.Holding.UpdatedAtUtc);
             entity.Property(e => e.Version).HasColumnName(Db.Holding.Version);
+            entity.Property(e => e.SpolLockedAtUtc).HasColumnName(Db.Holding.SpolLockedAtUtc);
+            entity.Property(e => e.AssistedDigital).HasColumnName(Db.Holding.AssistedDigital);
 
             entity.HasOne<UserRow>().WithMany().HasForeignKey(e => e.AssignedUserId)
                 .HasConstraintName("fk_holdings_assigned_user")
@@ -314,6 +316,9 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.CreatedById).HasColumnName("created_by_id");
             entity.Property(e => e.CreatedByDisplayName).HasColumnName("created_by_display_name");
             entity.Property(e => e.CreatedByKind).HasColumnName("created_by_kind");
+            entity.Property(e => e.Source).HasColumnName("source").HasMaxLength(16);
+            entity.Property(e => e.CreditedUserId).HasColumnName("credited_user_id");
+            entity.Property(e => e.CreditedUserName).HasColumnName("credited_user_name");
 
             entity.HasOne<CodedValueRow>().WithMany().HasForeignKey(e => e.ActionTypeId)
                 .HasConstraintName("fk_holding_actions_action_type")
@@ -418,6 +423,7 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.HasOne<CodedValueRow>().WithMany().HasForeignKey(e => e.OutcomeReasonId)
                 .HasConstraintName("fk_issues_outcome_reason")
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(e => e.SpolExclusive).HasColumnName(Db.Issue.SpolExclusive);
 
             // The end-of-run sweep: every active issue in the group the current run did not touch.
             entity.HasIndex(e => new { e.GroupId, e.Status, e.RunId }).HasDatabaseName("ix_issues_sweep");
@@ -591,6 +597,11 @@ public sealed class CleanseDbContext(DbContextOptions<CleanseDbContext> options)
             entity.Property(e => e.Version).HasColumnName("version");
             entity.Property(e => e.DatasetId).HasColumnName("dataset_id");
             entity.Property(e => e.UsersCreated).HasColumnName("users_created");
+            entity.Property(e => e.IssuesCreated).HasColumnName("issues_created");
+            entity.Property(e => e.ClosedUnmatched).HasColumnName("closed_unmatched");
+            entity.Property(e => e.Locked).HasColumnName("locked");
+            entity.Property(e => e.NoLongerFound).HasColumnName("no_longer_found");
+            entity.Property(e => e.ActionsRecorded).HasColumnName("actions_recorded");
 
             // Deleting a dataset keeps its jobs and their reports.
             entity.HasOne<SpolDatasetRow>()

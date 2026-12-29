@@ -36,7 +36,10 @@ public enum MiEventKind
     Note
 }
 
-/// <summary>Who or what made a change. Only <see cref="Cleanse"/> is anyone's work.</summary>
+/// <summary>
+/// Who or what made a change. Only <see cref="Cleanse"/> is work done in Cleanse, though an action
+/// from <see cref="Spol"/> still counts for the person it is credited to.
+/// </summary>
 public enum MiSource
 {
     Rules,
@@ -172,7 +175,8 @@ public static class MiNames
 /// One change the dashboard counts, as the summary holds it. Issue changes carry both statuses
 /// before and after; a holding's carry whether it had an active issue as the status, and its
 /// holding status as the workflow status. The person is set only for a known user's change in
-/// Cleanse, and <see cref="InactiveNow"/> is as at the refresh that wrote the row.
+/// Cleanse, or an action from SPOL credited to a known user, and <see cref="InactiveNow"/> is as
+/// at the refresh that wrote the row.
 /// </summary>
 public sealed record MiEvent(
     string GroupId,
@@ -266,7 +270,8 @@ public sealed record MiRefreshRecord(
     DateTimeOffset? HistoryFromUtc,
     int Issues,
     int Events,
-    int Mismatches);
+    int Mismatches,
+    DateTimeOffset? ActivityFromUtc = null);
 
 /// <summary>Everything one refresh writes for a group, replacing what was there.</summary>
 public sealed record MiSummary(
@@ -300,7 +305,8 @@ public sealed record MiHistoryIssue(
     string? ReasonName,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? DeactivatedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    bool SpolExclusive = false);
 
 /// <summary>
 /// A holding's assignee now. Assignment is all a holding stores, so when it was last changed is
@@ -313,7 +319,10 @@ public sealed record MiHistoryHolding(
     string? AssignedUserFullName,
     DateTimeOffset? AssignmentChangedAtUtc = null);
 
-/// <summary>An action or a note recorded on a holding. <see cref="Order"/> breaks ties on time.</summary>
+/// <summary>
+/// An action or a note recorded on a holding. <see cref="Order"/> breaks ties on time. An action
+/// from SPOL counts for the person it is credited to, if any, rather than for who recorded it.
+/// </summary>
 public sealed record MiHistoryActivity(
     MiUnit Unit,
     string Cph,
@@ -321,7 +330,9 @@ public sealed record MiHistoryActivity(
     long Order,
     Actor CreatedBy,
     Guid? ActionTypeId = null,
-    string? ActionTypeName = null);
+    string? ActionTypeName = null,
+    MiSource Source = MiSource.Cleanse,
+    Guid? CreditedUserId = null);
 
 /// <summary>
 /// The part of one issue audit entry the summary needs. Kept small, because a refresh holds one

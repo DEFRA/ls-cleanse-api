@@ -11,6 +11,14 @@ public enum ImportJobStatus
     Abandoned
 }
 
+/// <summary>
+/// What a job has done so far. <see cref="Matched"/> items were applied to an issue, and
+/// <see cref="NoLongerFound"/> of them are open in SPOL though the rules no longer find the
+/// issue. <see cref="IssuesCreated"/> items, open in SPOL with no issue, became one.
+/// <see cref="ClosedUnmatched"/> items, closed in SPOL with no issue, were ignored.
+/// <see cref="Locked"/> items were not applied because their holding was changed in Cleanse.
+/// <see cref="Unmatched"/> items matched no issue and could not become one.
+/// </summary>
 public sealed record ImportJobCounters(
     int TotalRows,
     int ProcessedRows,
@@ -18,7 +26,12 @@ public sealed record ImportJobCounters(
     int Unmatched,
     int DuplicatesCollapsed,
     int Invalid,
-    int UsersCreated = 0)
+    int UsersCreated = 0,
+    int IssuesCreated = 0,
+    int ClosedUnmatched = 0,
+    int Locked = 0,
+    int NoLongerFound = 0,
+    int ActionsRecorded = 0)
 {
     public static readonly ImportJobCounters Empty = new(0, 0, 0, 0, 0, 0);
 
@@ -187,7 +200,12 @@ public sealed class ImportJob
             Unmatched = Counters.Unmatched + delta.Unmatched,
             DuplicatesCollapsed = Counters.DuplicatesCollapsed + delta.DuplicatesCollapsed,
             Invalid = Counters.Invalid + delta.Invalid,
-            UsersCreated = Counters.UsersCreated + delta.UsersCreated
+            UsersCreated = Counters.UsersCreated + delta.UsersCreated,
+            IssuesCreated = Counters.IssuesCreated + delta.IssuesCreated,
+            ClosedUnmatched = Counters.ClosedUnmatched + delta.ClosedUnmatched,
+            Locked = Counters.Locked + delta.Locked,
+            NoLongerFound = Counters.NoLongerFound + delta.NoLongerFound,
+            ActionsRecorded = Counters.ActionsRecorded + delta.ActionsRecorded
         };
 
         HeartbeatAtUtc = now;
@@ -268,4 +286,13 @@ public static class ImportRejectionReasons
 
     /// <summary>The person named can't be assigned holdings, so the holding was left unassigned.</summary>
     public const string AssigneeNotAssignable = "assignee_not_assignable";
+
+    /// <summary>An item with no issue whose status Cleanse does not know, so no issue was made.</summary>
+    public const string UnknownStatus = "unknown_status";
+
+    /// <summary>The holding was changed in Cleanse, so what SPOL says about the item was not applied.</summary>
+    public const string HoldingLocked = "holding_locked";
+
+    /// <summary>A holding's items disagree on whether its keeper is assisted digital. Yes was taken.</summary>
+    public const string AssistedDigitalConflict = "assisted_digital_conflict";
 }

@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS issues (
     updated_at_utc              TEXT    NOT NULL,
     activated_at_utc            TEXT    NOT NULL,
     deactivated_at_utc          TEXT        NULL,
-    version                     INTEGER NOT NULL
+    version                     INTEGER NOT NULL,
+    -- 1 for an issue raised from the SPOL dataset, which the rules never update or sweep.
+    spol_exclusive              INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS ix_issues_sweep ON issues (group_id, status, run_id);
@@ -150,8 +152,8 @@ CREATE TABLE IF NOT EXISTS spol_dataset_items (
 );
 
 -- blob_key is the file an earlier upload kept. SQLite cannot relax NOT NULL in place, so a dataset's
--- job stores an empty one. dataset_id and users_created are added to an older table by
--- CleanseSqliteDatabase, which also indexes dataset_id.
+-- job stores an empty one. dataset_id, users_created and the SPOL counts from issues_created on are
+-- added to an older table by CleanseSqliteDatabase, which also indexes dataset_id.
 CREATE TABLE IF NOT EXISTS import_jobs (
     tenant_id              TEXT NULL,
     client_id              TEXT NULL,
@@ -174,7 +176,12 @@ CREATE TABLE IF NOT EXISTS import_jobs (
     failure_reason         TEXT        NULL,
     version                INTEGER NOT NULL,
     dataset_id             TEXT        NULL REFERENCES spol_datasets (id) ON DELETE SET NULL,
-    users_created          INTEGER NOT NULL DEFAULT 0
+    users_created          INTEGER NOT NULL DEFAULT 0,
+    issues_created         INTEGER NOT NULL DEFAULT 0,
+    closed_unmatched       INTEGER NOT NULL DEFAULT 0,
+    locked                 INTEGER NOT NULL DEFAULT 0,
+    no_longer_found        INTEGER NOT NULL DEFAULT 0,
+    actions_recorded       INTEGER NOT NULL DEFAULT 0
 );
 
 -- Matches the Postgres guarantee: a double-click cannot start two workers on one group.
@@ -252,7 +259,8 @@ CREATE TABLE IF NOT EXISTS service_settings (
     rule04_include_cts_location_email   INTEGER NOT NULL DEFAULT 1
 );
 
--- A holding with something recorded against it, keyed like the issues' context.
+-- A holding with something recorded against it, keyed like the issues' context. Once it is changed
+-- in Cleanse, spol_locked_at_utc is set and SPOL imports leave it and its issues alone.
 CREATE TABLE IF NOT EXISTS holdings (
     group_id                    TEXT    NOT NULL,
     cph                         TEXT    NOT NULL,
@@ -263,6 +271,8 @@ CREATE TABLE IF NOT EXISTS holdings (
     created_at_utc              TEXT    NOT NULL,
     updated_at_utc              TEXT    NOT NULL,
     version                     INTEGER NOT NULL,
+    spol_locked_at_utc          TEXT        NULL,
+    assisted_digital            INTEGER     NULL,
     PRIMARY KEY (group_id, cph)
 );
 
@@ -285,6 +295,8 @@ CREATE TABLE IF NOT EXISTS holding_notes (
 CREATE INDEX IF NOT EXISTS ix_holding_notes_holding
     ON holding_notes (group_id, cph, created_at_utc DESC, sequence DESC);
 
+-- source is 'spol' for an action an import recorded from a SPOL contact date, credited to whoever
+-- SPOL had the item with; such an action's id is derived from what it is, so imports update it.
 CREATE TABLE IF NOT EXISTS holding_actions (
     sequence                 INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     id                       TEXT    NOT NULL UNIQUE,
@@ -296,7 +308,10 @@ CREATE TABLE IF NOT EXISTS holding_actions (
     created_at_utc           TEXT    NOT NULL,
     created_by_id            TEXT    NOT NULL,
     created_by_display_name  TEXT    NOT NULL,
-    created_by_kind          TEXT    NOT NULL
+    created_by_kind          TEXT    NOT NULL,
+    source                   TEXT        NULL,
+    credited_user_id         TEXT        NULL,
+    credited_user_name       TEXT        NULL
 );
 
 CREATE INDEX IF NOT EXISTS ix_holding_actions_holding
@@ -316,7 +331,8 @@ CREATE TABLE IF NOT EXISTS mi_refresh (
     history_from_utc       TEXT        NULL,
     issues                 INTEGER NOT NULL,
     events                 INTEGER NOT NULL,
-    mismatches             INTEGER NOT NULL
+    mismatches             INTEGER NOT NULL,
+    activity_from_utc      TEXT        NULL
 );
 
 CREATE TABLE IF NOT EXISTS mi_issue_states (

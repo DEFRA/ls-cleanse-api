@@ -41,6 +41,24 @@ internal static class TestData
     public static Issue LeftInProgress(Issue issue) =>
         Issue.FromSnapshot(issue.ToSnapshot() with { WorkflowStatus = WorkflowStatus.InProgress });
 
+    /// <summary>An issue raised from a SPOL item that matched none, under the id the rules would give it.</summary>
+    public static Issue SpolIssue(string cph, string groupId = Group, string ruleId = Rule2, DateTimeOffset? at = null) =>
+        Issue.FromSpol(
+            Key(cph, ruleId),
+            groupId,
+            ruleId,
+            new ExternalIssueState
+            {
+                WorkflowStatus = WorkflowStatus.Todo,
+                ExternalNotes = "Raised in SPOL",
+                Context = new Dictionary<string, string> { ["cph"] = cph, ["spolItemId"] = "42" }
+            },
+            at ?? Night1);
+
+    /// <summary>A user named in SPOL, who has not signed in to Cleanse yet.</summary>
+    public static KnownUser SpolUser(Guid id, string fullName) =>
+        new(id, null, null, null, null, null, fullName, null, null, $"{id:N}@example.gov.uk");
+
     /// <summary>
     /// A pending job from a file upload, before datasets. It has no dataset, so a store needs
     /// nothing else to hold it.

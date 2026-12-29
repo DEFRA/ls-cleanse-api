@@ -31,6 +31,17 @@ public interface IHoldingActivityStore
         HoldingNote? note,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Stores the actions an import records from SPOL, each inserted or, when one with its id is
+    /// stored already, updated. Then, at each holding in <paramref name="replacing"/>, removes the
+    /// SPOL actions that are not among them. Actions recorded in Cleanse are never touched.
+    /// </summary>
+    Task SaveSpolActionsAsync(
+        string groupId,
+        IReadOnlyCollection<HoldingAction> actions,
+        IReadOnlyCollection<string> replacing,
+        CancellationToken cancellationToken = default);
+
     /// <summary>The holding's latest notes, newest first.</summary>
     Task<IReadOnlyList<HoldingNote>> GetNotesAsync(
         HoldingKey holding,

@@ -27,8 +27,10 @@ internal sealed class GetMiStatusQueryHandler(IMiStore store, TimeProvider clock
 }
 
 /// <summary>
-/// The work done in Cleanse over a period: outcomes, actions and notes, by person, type, reason
-/// and rule, each compared with the period before. Only changes people made in Cleanse count.
+/// The work done over a period: outcomes, actions and notes, by person, type, reason and rule,
+/// each compared with the period before. Outcomes and notes count only when people made them in
+/// Cleanse. Actions also count those SPOL recorded before the work moved to Cleanse, for the
+/// person each is credited to, and the period can reach back to them.
 /// </summary>
 public sealed record GetMiWorkQuery(
     string GroupId,
@@ -63,7 +65,9 @@ internal sealed class GetMiWorkQueryHandler(
         var ruleId = string.IsNullOrWhiteSpace(query.RuleId) ? null : query.RuleId.Trim();
         var now = clock.GetUtcNow();
         var refresh = await store.GetRefreshAsync(groupId, cancellationToken);
-        var historyFrom = MiReadModel.HistoryFromDay(refresh);
+
+        // Work can reach back past where the history starts, to the actions recorded from SPOL.
+        var historyFrom = MiReadModel.WorkFromDay(refresh);
 
         var resolved = MiPeriod.Resolve(query.From, query.To, query.Interval, MiCalendar.UkDay(now), historyFrom);
         if (resolved.IsFailure)

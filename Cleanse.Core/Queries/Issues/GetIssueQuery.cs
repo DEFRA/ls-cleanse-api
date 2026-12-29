@@ -120,7 +120,8 @@ internal sealed class SearchIssuesByCphQueryHandler(
                 HoldingStatuses.Derive(all).ToWire(),
                 holding?.AssignedTo,
                 holding?.AssignedUserId,
-                HoldingStatuses.SuppressedUntil(all));
+                HoldingStatuses.SuppressedUntil(all),
+                holding?.AssistedDigital);
         });
     }
 }

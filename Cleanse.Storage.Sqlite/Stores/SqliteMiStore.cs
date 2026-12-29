@@ -79,7 +79,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         var issues = new List<MiHistoryIssue>();
         await ReadAsync(connection, transaction, groupId, """
             SELECT id, rule_id, json_extract(context, '$.cph'), status, workflow_status, outcome_reason_id,
-                   outcome_reason, created_at_utc, deactivated_at_utc, updated_at_utc
+                   outcome_reason, created_at_utc, deactivated_at_utc, updated_at_utc, spol_exclusive
             FROM issues
             WHERE group_id = $group
             """, reader =>
@@ -95,7 +95,8 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
                 Text(reader, 6),
                 SqliteMappings.ToTimestamp(reader.GetString(7)),
                 Parse(reader, 8, SqliteMappings.ToTimestamp),
-                SqliteMappings.ToTimestamp(reader.GetString(9))));
+                SqliteMappings.ToTimestamp(reader.GetString(9)),
+                reader.GetInt64(10) != 0));
         }, cancellationToken);
 
         var kinds = string.Join(", ", MiAuditFact.Kinds.Select(kind => $"'{kind}'"));
@@ -135,7 +136,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         var activity = new List<MiHistoryActivity>();
         await ReadAsync(connection, transaction, groupId, """
             SELECT sequence, cph, created_at_utc, created_by_id, created_by_display_name, created_by_kind,
-                   action_type_id, action_type_name
+                   action_type_id, action_type_name, source, credited_user_id
             FROM holding_actions
             WHERE group_id = $group
             """, reader => activity.Add(new MiHistoryActivity(
@@ -145,7 +146,9 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
                 reader.GetInt64(0),
                 SqliteMappings.RebuildActor(reader.GetString(3), reader.GetString(4), reader.GetString(5)),
                 Guid.Parse(reader.GetString(6)),
-                reader.GetString(7))),
+                reader.GetString(7),
+                Text(reader, 8) == HoldingAction.SpolSource ? MiSource.Spol : MiSource.Cleanse,
+                Parse(reader, 9, Guid.Parse))),
             cancellationToken);
 
         await ReadAsync(connection, transaction, groupId, """
@@ -250,13 +253,13 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         var refresh = summary.Refresh;
         await using (var insert = new Insert(connection, transaction, "mi_refresh",
             "group_id", "built_at_utc", "checked_at_utc", "fingerprint", "version", "duration_milliseconds",
-            "history_from_utc", "issues", "events", "mismatches"))
+            "history_from_utc", "issues", "events", "mismatches", "activity_from_utc"))
         {
             await insert.RunAsync(
             [
                 refresh.GroupId, refresh.BuiltAtUtc.ToText(), refresh.CheckedAtUtc.ToText(), refresh.Fingerprint,
                 refresh.Version, refresh.DurationMilliseconds, refresh.HistoryFromUtc?.ToText(), refresh.Issues,
-                refresh.Events, refresh.Mismatches
+                refresh.Events, refresh.Mismatches, refresh.ActivityFromUtc?.ToText()
             ], cancellationToken);
         }
 
@@ -270,7 +273,7 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
         MiRefreshRecord? found = null;
         await ReadAsync(connection, null, groupId, """
             SELECT group_id, built_at_utc, checked_at_utc, fingerprint, version, duration_milliseconds,
-                   history_from_utc, issues, events, mismatches
+                   history_from_utc, issues, events, mismatches, activity_from_utc
             FROM mi_refresh
             WHERE group_id = $group
             """, reader => found = new MiRefreshRecord(
@@ -283,7 +286,8 @@ internal sealed class SqliteMiStore(CleanseSqliteDatabase database) : IMiStore
                 Parse(reader, 6, SqliteMappings.ToTimestamp),
                 reader.GetInt32(7),
                 reader.GetInt32(8),
-                reader.GetInt32(9)),
+                reader.GetInt32(9),
+                Parse(reader, 10, SqliteMappings.ToTimestamp)),
             cancellationToken);
         return found;
     }

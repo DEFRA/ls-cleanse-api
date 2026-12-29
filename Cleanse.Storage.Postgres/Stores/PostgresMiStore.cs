@@ -78,7 +78,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
         var issues = new List<MiHistoryIssue>();
         await ReadAsync(connection, transaction, groupId, $"""
             SELECT id, rule_id, context ->> 'cph', status, workflow_status, outcome_reason_id, outcome_reason,
-                   created_at_utc, deactivated_at_utc, updated_at_utc
+                   created_at_utc, deactivated_at_utc, updated_at_utc, spol_exclusive
             FROM {Db.Issues}
             WHERE group_id = @group
             """, reader =>
@@ -94,7 +94,8 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
                 Text(reader, 6),
                 reader.GetFieldValue<DateTimeOffset>(7),
                 Value<DateTimeOffset>(reader, 8),
-                reader.GetFieldValue<DateTimeOffset>(9)));
+                reader.GetFieldValue<DateTimeOffset>(9),
+                reader.GetBoolean(10)));
         }, cancellationToken);
 
         var facts = new List<MiAuditFact>();
@@ -135,7 +136,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
         var activity = new List<MiHistoryActivity>();
         await ReadAsync(connection, transaction, groupId, $"""
             SELECT sequence, cph, created_at_utc, created_by_id, created_by_display_name, created_by_kind,
-                   action_type_id, action_type_name
+                   action_type_id, action_type_name, source, credited_user_id
             FROM {Db.HoldingActions}
             WHERE group_id = @group
             """, reader => activity.Add(new MiHistoryActivity(
@@ -145,7 +146,9 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
                 reader.GetInt64(0),
                 RowMappings.RebuildActor(reader.GetString(3), reader.GetString(4), reader.GetString(5)),
                 reader.GetGuid(6),
-                reader.GetString(7))),
+                reader.GetString(7),
+                Text(reader, 8) == HoldingAction.SpolSource ? MiSource.Spol : MiSource.Cleanse,
+                Value<Guid>(reader, 9))),
             cancellationToken);
 
         await ReadAsync(connection, transaction, groupId, $"""
@@ -304,8 +307,9 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
         var refresh = summary.Refresh;
         await using (var insert = new NpgsqlCommand($"""
             INSERT INTO {Db.MiRefresh} (group_id, built_at_utc, checked_at_utc, fingerprint, version,
-                duration_milliseconds, history_from_utc, issues, events, mismatches)
-            VALUES (@group, @built, @checked, @fingerprint, @version, @duration, @history_from, @issues, @events, @mismatches)
+                duration_milliseconds, history_from_utc, issues, events, mismatches, activity_from_utc)
+            VALUES (@group, @built, @checked, @fingerprint, @version, @duration, @history_from, @issues, @events,
+                @mismatches, @activity_from)
             """, connection, transaction))
         {
             insert.Parameters.AddWithValue("group", refresh.GroupId);
@@ -318,6 +322,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
             insert.Parameters.AddWithValue("issues", refresh.Issues);
             insert.Parameters.AddWithValue("events", refresh.Events);
             insert.Parameters.AddWithValue("mismatches", refresh.Mismatches);
+            insert.Parameters.Add(Timestamp("activity_from", refresh.ActivityFromUtc));
             await insert.ExecuteNonQueryAsync(cancellationToken);
         }
 
@@ -331,7 +336,7 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
         MiRefreshRecord? found = null;
         await ReadAsync(connection, null, groupId, $"""
             SELECT group_id, built_at_utc, checked_at_utc, fingerprint, version, duration_milliseconds,
-                   history_from_utc, issues, events, mismatches
+                   history_from_utc, issues, events, mismatches, activity_from_utc
             FROM {Db.MiRefresh}
             WHERE group_id = @group
             """, reader => found = new MiRefreshRecord(
@@ -344,7 +349,8 @@ internal sealed class PostgresMiStore(CleanseDbContext db) : IMiStore
                 Value<DateTimeOffset>(reader, 6),
                 reader.GetInt32(7),
                 reader.GetInt32(8),
-                reader.GetInt32(9)),
+                reader.GetInt32(9),
+                Value<DateTimeOffset>(reader, 10)),
             cancellationToken);
         return found;
     }

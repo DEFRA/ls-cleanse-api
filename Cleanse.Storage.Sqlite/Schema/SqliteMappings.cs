@@ -74,7 +74,8 @@ internal static class SqliteMappings
         reader.IsDBNull(19) ? null : reader.GetString(19),
         reader.IsDBNull(20) ? null : ToTimestamp(reader.GetString(20)),
         reader.IsDBNull(21) ? null : Guid.Parse(reader.GetString(21)),
-        reader.IsDBNull(22) ? null : reader.GetString(22));
+        reader.IsDBNull(22) ? null : reader.GetString(22),
+        reader.GetInt64(23) != 0);
 
     public static IssuePriority ParsePriority(string value) =>
         StatusNames.TryParsePriority(value, out var priority)

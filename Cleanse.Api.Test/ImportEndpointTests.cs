@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Cleanse.Api.Test.Support;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
@@ -281,9 +284,15 @@ public class ImportEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         Assert.Equal("medium", issue.GetProperty("priority").GetString());
         Assert.Equal("archived on SAM. no longer on CTS NFA", issue.GetProperty("externalNotes").GetString());
 
+        // The contact date is a Phone call at the holding, from SPOL, not a note on the issue.
+        Assert.Equal(1, finished.GetProperty("actionsRecorded").GetInt32());
         var history = await (await client.GetAsync(
             $"/v1/issues/{Uri.EscapeDataString(issueId)}/history")).ReadJsonAsync();
-        Assert.Equal(1, history.GetProperty("totalCount").GetInt32());
+        Assert.Equal(0, history.GetProperty("totalCount").GetInt32());
+        var recorded = Assert.Single(ActionsAt(await GetHoldingAsync(client, group, "01/036/8000")));
+        Assert.Equal("Phone call", Assert.Single(recorded.GetProperty("actions").EnumerateArray()).GetString());
+        Assert.Equal(DateTimeOffset.Parse("2026-01-19T00:00:00Z", CultureInfo.InvariantCulture), recorded.GetProperty("atUtc").GetDateTimeOffset());
+        Assert.Equal("SPOL", recorded.GetProperty("actorDisplayName").GetString());
 
         // The dataset shows when it was last processed, and lists the run.
         var dataset = await (await client.GetAsync($"/v1/datasets/{datasetId}")).ReadJsonAsync();
@@ -307,21 +316,19 @@ public class ImportEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
         await WaitForCompletionAsync(client, firstJob);
 
         var afterFirst = await (await client.GetAsync($"/v1/issues/{escaped}")).ReadJsonAsync();
-        var historyAfterFirst = await (await client.GetAsync($"/v1/issues/{escaped}/history")).ReadJsonAsync();
+        var holdingAfterFirst = await GetHoldingAsync(client, group, "02/092/8000");
         var auditAfterFirst = await (await client.GetAsync($"/v1/issues/{escaped}/audit")).ReadJsonAsync();
 
         var secondJob = await DatasetApi.StartProcessingAsync(client, datasetId, group);
         await WaitForCompletionAsync(client, secondJob);
 
         var afterSecond = await (await client.GetAsync($"/v1/issues/{escaped}")).ReadJsonAsync();
-        var historyAfterSecond = await (await client.GetAsync($"/v1/issues/{escaped}/history")).ReadJsonAsync();
+        var holdingAfterSecond = await GetHoldingAsync(client, group, "02/092/8000");
         var auditAfterSecond = await (await client.GetAsync($"/v1/issues/{escaped}/audit")).ReadJsonAsync();
 
-        // Deterministic history ids mean the second run upserts rather than inserting again.
-        Assert.Equal(2, historyAfterFirst.GetProperty("totalCount").GetInt32());
-        Assert.Equal(
-            historyAfterFirst.GetProperty("totalCount").GetInt32(),
-            historyAfterSecond.GetProperty("totalCount").GetInt32());
+        // Deterministic action ids mean the second run upserts rather than recording them again.
+        Assert.Equal(2, ActionsAt(holdingAfterFirst).Count());
+        Assert.Equal(holdingAfterFirst.GetProperty("history").GetRawText(), holdingAfterSecond.GetProperty("history").GetRawText());
 
         // Nothing material changed, so no second audit entry and no version bump.
         Assert.Equal(
@@ -333,27 +340,161 @@ public class ImportEndpointTests(ApiFactory factory) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Items_with_no_matching_issue_are_reported_by_item_id_not_created()
+    public async Task Closed_items_with_no_matching_issue_are_counted_and_otherwise_ignored()
     {
         var client = factory.CreateAuthenticatedClient();
         var group = $"imp-{Guid.NewGuid():N}";
+        var cph = NewCph();
 
-        var jobId = await ImportAsync(client, group, Item("99/999/9999", "1", "Completed") with { ItemId = 4321 });
+        var jobId = await ImportAsync(client, group,
+            Item(cph, "1", "Completed", first: "2026-01-19T00:00:00Z") with { ItemId = 4321 },
+            Item(cph, "2", "Unable to Action", letter: "2026-01-20T00:00:00Z") with { ItemId = 4322 });
 
         var finished = await WaitForCompletionAsync(client, jobId);
-        Assert.Equal(1, finished.GetProperty("unmatched").GetInt32());
-        Assert.Equal(0, finished.GetProperty("matched").GetInt32());
-
+        Assert.Equal("completed", finished.GetProperty("status").GetString());
+        Assert.Equal(
+            (2, 0, 0, 0, 0),
+            (finished.GetProperty("closedUnmatched").GetInt32(), finished.GetProperty("unmatched").GetInt32(),
+                finished.GetProperty("matched").GetInt32(), finished.GetProperty("issuesCreated").GetInt32(),
+                finished.GetProperty("actionsRecorded").GetInt32()));
         var rejections = await (await client.GetAsync($"/v1/imports/{jobId}/rejections")).ReadJsonAsync();
-        var first = rejections.GetProperty("items")[0];
-        Assert.Equal("issue_not_found", first.GetProperty("reason").GetString());
-        Assert.Equal(4321, first.GetProperty("rowNumber").GetInt64());
+        Assert.Equal(0, rejections.GetProperty("totalCount").GetInt32());
 
-        // Nothing was invented from the dataset.
-        var missing = await client.GetAsync(
-            $"/v1/issues/{Uri.EscapeDataString($"{group}:1|99/999/9999")}");
-        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        // Nothing was made from them, not even a holding for their contact dates.
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/v1/issues/{Uri.EscapeDataString(IssueId.Derive("1", cph).Value)}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.GetAsync($"/v1/holdings?groupId={group}&cph={Uri.EscapeDataString(cph)}")).StatusCode);
     }
+
+    [Fact]
+    public async Task Open_items_with_no_matching_issue_become_issues_raised_from_SPOL_and_others_are_reported()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        var group = $"imp-{Guid.NewGuid():N}";
+        var cph = NewCph();
+        var id = IssueId.Derive("4", cph).Value;
+
+        var (datasetId, jobId) = await DatasetApi.ImportAsync(client, group,
+            Item(cph, "4", "In progress", "Left a voicemail", "1. High") with
+            {
+                ItemId = 501, EmailCts = "keeper@example.com", AssistedDigital = "Yes"
+            },
+            Item("C3161", "4", "New") with { ItemId = 502 },
+            Item(NewCph(), "4", "Archived") with { ItemId = 503 });
+
+        var finished = await WaitForCompletionAsync(client, jobId);
+        Assert.Equal((1, 2), (finished.GetProperty("issuesCreated").GetInt32(), finished.GetProperty("unmatched").GetInt32()));
+        var rejections = await (await client.GetAsync($"/v1/imports/{jobId}/rejections")).ReadJsonAsync();
+        Assert.Equal(
+            [(502L, "invalid_row"), (503L, "unknown_status")],
+            rejections.GetProperty("items").EnumerateArray()
+                .Select(r => (r.GetProperty("rowNumber").GetInt64(), r.GetProperty("reason").GetString())));
+
+        var issue = await (await client.GetAsync($"/v1/issues/{Uri.EscapeDataString(id)}")).ReadJsonAsync();
+        Assert.True(issue.GetProperty("spolExclusive").GetBoolean());
+        Assert.True(issue.GetProperty("assistedDigital").GetBoolean());
+        Assert.Equal(
+            ("active", "todo", "high", "Left a voicemail"),
+            (issue.GetProperty("status").GetString(), issue.GetProperty("workflowStatus").GetString(),
+                issue.GetProperty("priority").GetString(), issue.GetProperty("externalNotes").GetString()));
+        var context = issue.GetProperty("context");
+        Assert.Equal(
+            (cph, "501", "04", "keeper@example.com"),
+            (context.GetProperty("cph").GetString(), context.GetProperty("spolItemId").GetString(),
+                context.GetProperty("errorCode").GetString(), context.GetProperty("ctsEmail").GetString()));
+
+        // Listed straight away, and processing again finds it rather than raising another.
+        var listed = await (await client.GetAsync($"/v1/issues?groupId={group}&assistedDigital=only")).ReadJsonAsync();
+        Assert.Equal(id, Assert.Single(listed.GetProperty("items").EnumerateArray()).GetProperty("id").GetString());
+        var again = await WaitForCompletionAsync(client, await DatasetApi.StartProcessingAsync(client, datasetId, group));
+        Assert.Equal((0, 1), (again.GetProperty("issuesCreated").GetInt32(), again.GetProperty("matched").GetInt32()));
+        Assert.Equal(issue.GetProperty("version").GetInt32(),
+            (await (await client.GetAsync($"/v1/issues/{Uri.EscapeDataString(id)}")).ReadJsonAsync()).GetProperty("version").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_holding_changed_in_Cleanse_is_left_as_it_is_and_the_report_says_what_SPOL_has()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        var group = $"imp-{Guid.NewGuid():N}";
+        var cph = $"04/044/{Guid.NewGuid():N}";
+        var issueId = await SeedIssueAsync(client, group, cph, "1");
+        await client.PostJsonAsync("/v1/holdings/notes", new { groupId = group, cph, text = "Spoke to the keeper" });
+
+        var jobId = await ImportAsync(client, group,
+            Item(cph, "1", "Completed", "Done in SPOL", first: "2026-01-19T00:00:00Z") with { AssistedDigital = "Yes" });
+
+        var finished = await WaitForCompletionAsync(client, jobId);
+        Assert.Equal(
+            (0, 1, 1),
+            (finished.GetProperty("matched").GetInt32(), finished.GetProperty("locked").GetInt32(),
+                finished.GetProperty("actionsRecorded").GetInt32()));
+        var issue = await (await client.GetAsync($"/v1/issues/{Uri.EscapeDataString(issueId)}")).ReadJsonAsync();
+        Assert.Equal("todo", issue.GetProperty("workflowStatus").GetString());
+        Assert.Equal(JsonValueKind.Null, issue.GetProperty("externalNotes").ValueKind);
+        var holding = await GetHoldingAsync(client, group, cph);
+        Assert.Equal(JsonValueKind.Null, holding.GetProperty("assistedDigital").ValueKind);
+        Assert.Single(ActionsAt(holding));
+
+        var rejection = Assert.Single((await (await client.GetAsync($"/v1/imports/{jobId}/rejections")).ReadJsonAsync())
+            .GetProperty("items").EnumerateArray());
+        Assert.Equal("holding_locked", rejection.GetProperty("reason").GetString());
+        Assert.EndsWith("SPOL has Resolved; Cleanse has To do.", rejection.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Assisted_digital_comes_from_SPOL_until_it_is_set_in_Cleanse_and_filters_the_list()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        var group = $"imp-{Guid.NewGuid():N}";
+        var digital = $"05/055/{Guid.NewGuid():N}";
+        var other = $"05/056/{Guid.NewGuid():N}";
+        await SeedIssuesAsync(client, group, (digital, "1"), (other, "1"));
+        var dataset = await DatasetApi.ImportAsync(client, group,
+            Item(digital, "1", "New") with { AssistedDigital = "yes" },
+            Item(other, "1", "New") with { AssistedDigital = "No" });
+        await WaitForCompletionAsync(client, dataset.JobId);
+
+        async Task<string[]> ListedAsync(string filter) =>
+            [.. (await (await client.GetAsync($"/v1/issues?groupId={group}{filter}")).ReadJsonAsync())
+                .GetProperty("items").EnumerateArray().Select(i => i.GetProperty("context").GetProperty("cph").GetString()!)];
+
+        Assert.Equal([digital], await ListedAsync("&assistedDigital=only"));
+        Assert.Equal([other], await ListedAsync("&assistedDigital=exclude"));
+        Assert.Equal(2, (await ListedAsync("&assistedDigital=all")).Length);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/v1/issues?groupId={group}&assistedDigital=maybe")).StatusCode);
+
+        var holding = await GetHoldingAsync(client, group, digital);
+        Assert.True(holding.GetProperty("assistedDigital").GetBoolean());
+        var set = await client.PutAsJsonAsync("/v1/holdings/assisted-digital",
+            new { groupId = group, cph = digital, assistedDigital = false, expectedVersion = holding.GetProperty("version").GetInt32() });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        var saved = await set.ReadJsonAsync();
+        Assert.False(saved.GetProperty("assistedDigital").GetBoolean());
+        Assert.Equal(JsonValueKind.String, saved.GetProperty("spolLockedAtUtc").ValueKind);
+
+        // SPOL still says yes, but the holding was changed in Cleanse.
+        await WaitForCompletionAsync(client, await DatasetApi.StartProcessingAsync(client, dataset.DatasetId, group));
+        holding = await GetHoldingAsync(client, group, digital);
+        Assert.False(holding.GetProperty("assistedDigital").GetBoolean());
+        Assert.Contains(holding.GetProperty("history").EnumerateArray(), e =>
+            e.GetProperty("kind").GetString() == "assisted-digital-changed" && !e.GetProperty("assistedDigital").GetBoolean());
+    }
+
+    private static string NewCph() =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"{Random.Shared.Next(10, 100)}/{Random.Shared.Next(100, 1000)}/{Random.Shared.Next(1000, 10000)}");
+
+    private static async Task<JsonElement> GetHoldingAsync(HttpClient client, string group, string cph)
+    {
+        var response = await client.GetAsync($"/v1/holdings?groupId={group}&cph={Uri.EscapeDataString(cph)}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.ReadJsonAsync();
+    }
+
+    private static IEnumerable<JsonElement> ActionsAt(JsonElement holding) =>
+        holding.GetProperty("history").EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "actions-recorded");
 
     [Fact]
     public async Task The_import_never_touches_the_machine_owned_axis()

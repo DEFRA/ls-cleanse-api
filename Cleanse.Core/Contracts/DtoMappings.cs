@@ -34,7 +34,9 @@ internal static class DtoMappings
         holding?.AssignedUserFullName,
         holding?.AssignmentDetachedAtUtc,
         issue.OutcomeReasonId,
-        issue.OutcomeReasonName);
+        issue.OutcomeReasonName,
+        issue.SpolExclusive,
+        holding?.AssistedDigital);
 
     public static HoldingDto ToDto(this Holding holding) => new(
         holding.Key.GroupId,
@@ -43,7 +45,9 @@ internal static class DtoMappings
         holding.AssignedUserId,
         holding.AssignedUserFullName,
         holding.AssignmentDetachedAtUtc,
-        holding.Version);
+        holding.Version,
+        holding.AssistedDigital,
+        holding.SpolLockedAtUtc);
 
     public static HoldingNoteDto ToDto(this HoldingNote note) => new(
         note.Id,
@@ -166,7 +170,12 @@ internal static class DtoMappings
         job.DatasetId,
         job.Counters.UsersCreated,
         // A dataset's job has no file, and keeps that once its dataset is deleted.
-        job.BlobKey is null ? ImportJobDto.DatasetSource : ImportJobDto.FileSource);
+        job.BlobKey is null ? ImportJobDto.DatasetSource : ImportJobDto.FileSource,
+        job.Counters.IssuesCreated,
+        job.Counters.ClosedUnmatched,
+        job.Counters.Locked,
+        job.Counters.NoLongerFound,
+        job.Counters.ActionsRecorded);
 
     /// <summary>Pass the dataset's newest import job, or null when it has never been processed.</summary>
     public static SpolDatasetDto ToDto(this SpolDataset dataset, ImportJob? lastProcessing) => new(

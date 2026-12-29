@@ -1,4 +1,5 @@
 using Cleanse.Core.Abstractions;
+using Cleanse.Core.Commands.Holdings;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Queries.Issues;
@@ -8,9 +9,10 @@ namespace Cleanse.Core.Commands;
 /// <summary>
 /// Shared load / check version / mutate / persist / audit pipeline for the single-issue human
 /// commands. Keeps the "only audit and bump the version on a material change" rule in exactly
-/// one place.
+/// one place, and locks the issue's holding against SPOL imports once someone has changed it.
 /// </summary>
-internal sealed class IssueMutator(IIssueStore issues, IAuditStore audit, IssueReadModel readModel, TimeProvider clock)
+internal sealed class IssueMutator(
+    IIssueStore issues, IAuditStore audit, IssueReadModel readModel, SpolLock spolLock, TimeProvider clock)
 {
     public async Task<Result<IssueDto>> MutateAsync(
         IssueId issueId,
@@ -52,6 +54,7 @@ internal sealed class IssueMutator(IIssueStore issues, IAuditStore audit, IssueR
             return DomainErrors.ConcurrencyConflict(issueId.Value, loadedVersion, loadedVersion + 1);
         }
 
+        await spolLock.LockAsync([issue], now, cancellationToken);
         await audit.AppendAsync(AuditEntry.ForIssue(issueId, change, actor, now), cancellationToken);
         return await readModel.ToDtoAsync(issue, cancellationToken);
     }

@@ -12,7 +12,7 @@ internal sealed class PostgresHoldingStore(CleanseDbContext db) : IHoldingStore
     private const string Columns = $"""
         {Db.Holding.GroupId}, {Db.Holding.Cph}, {Db.Holding.AssignedTo}, {Db.Holding.AssignedUserId},
         {Db.Holding.AssignedUserFullName}, {Db.Holding.AssignmentDetachedAtUtc}, {Db.Holding.CreatedAtUtc},
-        {Db.Holding.UpdatedAtUtc}, {Db.Holding.Version}
+        {Db.Holding.UpdatedAtUtc}, {Db.Holding.Version}, {Db.Holding.SpolLockedAtUtc}, {Db.Holding.AssistedDigital}
         """;
 
     public async Task<Holding?> GetAsync(HoldingKey key, CancellationToken cancellationToken = default)
@@ -53,7 +53,7 @@ internal sealed class PostgresHoldingStore(CleanseDbContext db) : IHoldingStore
             ? $"""
               INSERT INTO {Db.Holdings} ({Columns})
               VALUES (@group_id, @cph, @assigned_to, @assigned_user_id, @assigned_user_full_name,
-                      @detached_at, @created_at, @updated_at, @version)
+                      @detached_at, @created_at, @updated_at, @version, @locked_at, @assisted_digital)
               ON CONFLICT ({Db.Holding.GroupId}, {Db.Holding.Cph}) DO NOTHING
               """
             : $"""
@@ -63,7 +63,9 @@ internal sealed class PostgresHoldingStore(CleanseDbContext db) : IHoldingStore
                   {Db.Holding.AssignedUserFullName} = @assigned_user_full_name,
                   {Db.Holding.AssignmentDetachedAtUtc} = @detached_at,
                   {Db.Holding.UpdatedAtUtc} = @updated_at,
-                  {Db.Holding.Version} = @version
+                  {Db.Holding.Version} = @version,
+                  {Db.Holding.SpolLockedAtUtc} = @locked_at,
+                  {Db.Holding.AssistedDigital} = @assisted_digital
               WHERE {Db.Holding.GroupId} = @group_id
                 AND {Db.Holding.Cph} = @cph
                 AND {Db.Holding.Version} = @expected_version
@@ -84,7 +86,9 @@ internal sealed class PostgresHoldingStore(CleanseDbContext db) : IHoldingStore
                 Value = (object?)row.AssignmentDetachedAtUtc ?? DBNull.Value
             },
             new NpgsqlParameter("updated_at", NpgsqlDbType.TimestampTz) { Value = row.UpdatedAtUtc },
-            new NpgsqlParameter("version", row.Version)
+            new NpgsqlParameter("version", row.Version),
+            new NpgsqlParameter("locked_at", NpgsqlDbType.TimestampTz) { Value = (object?)row.SpolLockedAtUtc ?? DBNull.Value },
+            new NpgsqlParameter("assisted_digital", NpgsqlDbType.Boolean) { Value = (object?)row.AssistedDigital ?? DBNull.Value }
         ];
 
         parameters.Add(expectedVersion == 0
@@ -119,6 +123,82 @@ internal sealed class PostgresHoldingActivityStore(CleanseDbContext db) : IHoldi
         }
 
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SaveSpolActionsAsync(
+        string groupId,
+        IReadOnlyCollection<HoldingAction> actions,
+        IReadOnlyCollection<string> replacing,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(replacing);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        if (replacing.Count > 0)
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                $"""
+                 DELETE FROM {Db.HoldingActions}
+                 WHERE group_id = @group_id
+                   AND source = @source
+                   AND cph = ANY(@cphs)
+                   AND NOT (id = ANY(@ids))
+                 """,
+                [
+                    new NpgsqlParameter("group_id", groupId),
+                    new NpgsqlParameter("source", HoldingAction.SpolSource),
+                    new NpgsqlParameter("cphs", NpgsqlDbType.Array | NpgsqlDbType.Text)
+                    {
+                        Value = replacing.Distinct(StringComparer.Ordinal).ToArray()
+                    },
+                    new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid)
+                    {
+                        Value = actions.Select(action => action.Id).ToArray()
+                    }
+                ],
+                cancellationToken);
+        }
+
+        foreach (var row in actions.Select(action => action.ToSnapshot().ToRow()))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                $"""
+                 INSERT INTO {Db.HoldingActions}
+                     (id, batch_id, group_id, cph, action_type_id, action_type_name, created_at_utc,
+                      created_by_id, created_by_display_name, created_by_kind, source, credited_user_id, credited_user_name)
+                 VALUES (@id, @batch_id, @group_id, @cph, @action_type_id, @action_type_name, @created_at,
+                         @created_by_id, @created_by_display_name, @created_by_kind, @source, @credited_user_id, @credited_user_name)
+                 ON CONFLICT (id) DO UPDATE SET
+                     batch_id = EXCLUDED.batch_id,
+                     action_type_id = EXCLUDED.action_type_id,
+                     action_type_name = EXCLUDED.action_type_name,
+                     created_at_utc = EXCLUDED.created_at_utc,
+                     credited_user_id = EXCLUDED.credited_user_id,
+                     credited_user_name = EXCLUDED.credited_user_name
+                 WHERE {Db.HoldingActions}.source = EXCLUDED.source
+                 """,
+                [
+                    new NpgsqlParameter("id", row.Id),
+                    new NpgsqlParameter("batch_id", row.BatchId),
+                    new NpgsqlParameter("group_id", row.GroupId),
+                    new NpgsqlParameter("cph", row.Cph),
+                    new NpgsqlParameter("action_type_id", row.ActionTypeId),
+                    new NpgsqlParameter("action_type_name", row.ActionTypeName),
+                    new NpgsqlParameter("created_at", NpgsqlDbType.TimestampTz) { Value = row.CreatedAtUtc },
+                    new NpgsqlParameter("created_by_id", row.CreatedById),
+                    new NpgsqlParameter("created_by_display_name", row.CreatedByDisplayName),
+                    new NpgsqlParameter("created_by_kind", row.CreatedByKind),
+                    new NpgsqlParameter("source", NpgsqlDbType.Text) { Value = (object?)row.Source ?? DBNull.Value },
+                    new NpgsqlParameter("credited_user_id", NpgsqlDbType.Uuid) { Value = (object?)row.CreditedUserId ?? DBNull.Value },
+                    new NpgsqlParameter("credited_user_name", NpgsqlDbType.Text) { Value = (object?)row.CreditedUserName ?? DBNull.Value }
+                ],
+                cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<HoldingNote>> GetNotesAsync(

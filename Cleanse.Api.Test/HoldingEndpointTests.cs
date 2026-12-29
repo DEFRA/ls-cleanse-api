@@ -233,6 +233,30 @@ public sealed class HoldingEndpointTests(ApiFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task Assisted_digital_is_set_for_a_holding_that_exists_from_the_version_shown()
+    {
+        using var client = factory.CreateAuthenticatedClient();
+        var (group, cph) = await SeedAsync(client);
+        const string route = "/v1/holdings/assisted-digital";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(route, new { groupId = group, cph })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await client.PutAsJsonAsync(route, new { groupId = group, cph = "no-such-cph", assistedDigital = true })).StatusCode);
+
+        var set = await (await client.PutAsJsonAsync(route, new { groupId = group, cph, assistedDigital = true, expectedVersion = 0 }))
+            .ReadJsonAsync();
+        Assert.True(set.GetProperty("assistedDigital").GetBoolean());
+        var stale = await client.PutAsJsonAsync(route, new { groupId = group, cph, assistedDigital = false, expectedVersion = 0 });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("holding.concurrency_conflict", (await stale.ReadJsonAsync()).GetProperty("code").GetString());
+
+        var holding = await (await client.GetAsync(HoldingUrl(group, cph))).ReadJsonAsync();
+        Assert.Equal((true, set.GetProperty("version").GetInt32()),
+            (holding.GetProperty("assistedDigital").GetBoolean(), holding.GetProperty("version").GetInt32()));
+        Assert.All(holding.GetProperty("issues").EnumerateArray(), issue => Assert.True(issue.GetProperty("assistedDigital").GetBoolean()));
+    }
+
+    [Fact]
     public async Task Openapi_describes_the_holding_and_list_endpoints()
     {
         var doc = await (await factory.CreateClient().GetAsync("/v1/openapi.json")).ReadJsonAsync();
@@ -240,6 +264,7 @@ public sealed class HoldingEndpointTests(ApiFactory factory) : IClassFixture<Api
 
         Assert.True(paths.GetProperty("/v1/holdings").TryGetProperty("get", out _));
         Assert.True(paths.GetProperty("/v1/holdings/assignee").TryGetProperty("put", out _));
+        Assert.True(paths.GetProperty("/v1/holdings/assisted-digital").TryGetProperty("put", out _));
         Assert.True(paths.GetProperty("/v1/holdings/workflow-status").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty("/v1/lists/{list}").TryGetProperty("post", out _));
         Assert.False(paths.TryGetProperty("/v1/issues/{id}/assignee", out _));

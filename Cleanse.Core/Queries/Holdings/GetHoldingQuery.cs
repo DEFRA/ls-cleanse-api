@@ -60,7 +60,7 @@ internal sealed class GetHoldingQueryHandler(
             events.Add(Event(
                 HoldingEventKinds.ActionsRecorded,
                 first.CreatedAtUtc,
-                first.CreatedBy,
+                RecordedBy(first),
                 actions:
                 [
                     .. batch
@@ -80,6 +80,16 @@ internal sealed class GetHoldingQueryHandler(
                     entry.Actor,
                     assignedTo: Change(entry, nameof(Holding.AssignedUserFullName))?.To ??
                                 Change(entry, nameof(Holding.AssignedTo))?.To));
+            }
+            else if (entry.Kind == AuditEventKind.HoldingAssistedDigitalChanged)
+            {
+                events.Add(Event(
+                    HoldingEventKinds.AssistedDigitalChanged,
+                    entry.AtUtc,
+                    entry.Actor,
+                    assistedDigital: bool.TryParse(Change(entry, nameof(Holding.AssistedDigital))?.To, out var value)
+                        ? value
+                        : null));
             }
         }
 
@@ -127,8 +137,21 @@ internal sealed class GetHoldingQueryHandler(
             [.. ordered.Select(issue => issue.ToDto(holding))],
             // Stable sorts: entries sharing an instant keep the stores' newest-first order.
             [.. notes.OrderByDescending(note => note.CreatedAtUtc).Take(Limit)],
-            [.. events.OrderByDescending(e => e.AtUtc).Take(Limit)]);
+            [.. events.OrderByDescending(e => e.AtUtc).Take(Limit)],
+            holding?.AssistedDigital,
+            holding?.SpolLockedAtUtc);
     }
+
+    /// <summary>
+    /// Who an action is shown as done by: an action from SPOL is the person it is credited to,
+    /// marked as from SPOL, and SPOL itself when it named nobody Cleanse knows.
+    /// </summary>
+    private static Actor RecordedBy(HoldingAction action) =>
+        !action.IsFromSpol
+            ? action.CreatedBy
+            : action.CreditedUserName is { } name
+                ? Actor.Machine(action.CreatedBy.Id, $"{name} (from SPOL)")
+                : Actor.Machine(action.CreatedBy.Id, "SPOL");
 
     /// <summary>Open issues first, then suppressed, then those with an outcome, then the inactive ones.</summary>
     private static int Rank(Issue issue) => issue switch
@@ -197,7 +220,8 @@ internal sealed class GetHoldingQueryHandler(
         DateTimeOffset? suppressedUntilUtc = null,
         string? assignedTo = null,
         IReadOnlyList<string>? actions = null,
-        string? detail = null) =>
+        string? detail = null,
+        bool? assistedDigital = null) =>
         new(kind, at, actor.Id, actor.DisplayName, issueId, workflowStatus, previousWorkflowStatus,
-            outcomeReason, suppressedUntilUtc, assignedTo, actions ?? [], detail);
+            outcomeReason, suppressedUntilUtc, assignedTo, actions ?? [], detail, assistedDigital);
 }

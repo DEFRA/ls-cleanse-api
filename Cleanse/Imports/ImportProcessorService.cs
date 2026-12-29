@@ -3,6 +3,7 @@ using Cleanse.Core.Commands.Imports;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Domain.Datasets;
 using Cleanse.Core.Domain.Imports;
+using Cleanse.Rules.Engine;
 
 namespace Cleanse.Api.Imports;
 
@@ -16,6 +17,9 @@ public sealed class ImportProcessorService(
     TimeProvider clock,
     ILogger<ImportProcessorService> logger) : BackgroundService
 {
+    /// <summary>Who an import's changes are recorded against.</summary>
+    private static readonly Actor Importer = Actor.Machine(SpolDatasetReader.Source, "SPOL");
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -115,7 +119,8 @@ public sealed class ImportProcessorService(
         // chunking. 30,000 rows is a few tens of megabytes; streaming would make the rule unstable.
         var rows = SpolDatasetReader.Read(await datasets.ReadItemsAsync(dataset.Id, cancellationToken), job.GroupId)
             .ToList();
-        var batch = SpolRowMapper.Project(rows);
+        var registry = provider.GetService<CleanseRuleRegistry>();
+        var batch = SpolRowMapper.Project(rows, number => registry?.ByNumber(number)?.Descriptor);
 
         await RecordUnkeyedRowsAsync(imports, job, batch, cancellationToken);
         await RecordSuspectDatesAsync(imports, job, batch, cancellationToken);
@@ -132,12 +137,13 @@ public sealed class ImportProcessorService(
             throw new InvalidOperationException($"Adding the assignees as users failed: {registered.Error}");
         }
 
-        foreach (var chunk in batch.Rows.Chunk(options.BatchSize))
+        // A holding's items go in one batch, which works out its assignee, flag and actions from them all.
+        foreach (var chunk in SpolRowMapper.ByHolding(batch.Rows, options.BatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var result = await dispatcher.SendAsync(
-                new ApplyImportBatchCommand(job.Id, chunk, Actor.Machine(SpolDatasetReader.Source)),
+                new ApplyImportBatchCommand(job.Id, chunk, Importer),
                 cancellationToken);
 
             if (result.IsFailure)

@@ -76,12 +76,29 @@ public sealed record IssueSearchParameters(
     [FromQuery(Name = "assignedUserId")] string? AssignedUserId = null,
     [FromQuery(Name = "groupSortBy")] string? GroupSortBy = null,
     [FromQuery(Name = "groupSortDirection")] string? GroupSortDirection = null,
-    [FromQuery(Name = "applyMinimumAge")] bool? ApplyMinimumAge = null)
+    [FromQuery(Name = "applyMinimumAge")] bool? ApplyMinimumAge = null,
+    [FromQuery(Name = "assistedDigital")] string? AssistedDigital = null)
 {
     public bool TryBuildFilter(out IssueFilter filter, out string? error)
     {
         filter = new IssueFilter();
         error = null;
+
+        bool? assistedDigital = null;
+        switch (AssistedDigital?.Trim().ToLowerInvariant())
+        {
+            case null or "" or "all":
+                break;
+            case "only":
+                assistedDigital = true;
+                break;
+            case "exclude":
+                assistedDigital = false;
+                break;
+            default:
+                error = $"'{AssistedDigital}' is not an assisted digital filter. Use only or exclude.";
+                return false;
+        }
 
         Guid? assignedUserId = null;
         if (AssignedUserId is not null)
@@ -171,6 +188,7 @@ public sealed record IssueSearchParameters(
             AssignedTo = Blank(AssignedTo),
             AssignedUserId = assignedUserId,
             Unassigned = Unassigned == true ? true : null,
+            AssistedDigital = assistedDigital,
             SearchTerm = Blank(SearchTerm),
             CreatedAfterUtc = CreatedAfterUtc,
             CreatedBeforeUtc = CreatedBeforeUtc,

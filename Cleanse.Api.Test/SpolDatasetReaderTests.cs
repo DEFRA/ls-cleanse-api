@@ -2,6 +2,7 @@ using Cleanse.Api.Imports;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Domain.Datasets;
+using Cleanse.Rules.Domain;
 
 namespace Cleanse.Api.Test;
 
@@ -291,6 +292,69 @@ public class SpolDatasetReaderTests
         Assert.Equal("Old Account", row.AssignedTo);
         Assert.Null(row.AssignedEmail);
         Assert.Equal([new ExternalAssignee(null, "Old Account")], row.Assignees);
+    }
+
+    [Fact]
+    public void An_item_carries_what_an_issue_raised_from_it_needs_described_as_the_rules_describe_it()
+    {
+        var rule = new RuleDescriptor("4", "4", "No email address", "04", "No-email-address-in-CTS-or-Sam", "Neither has one.");
+        var items = new[]
+        {
+            Item(7, " 01/036/8000 ", "4", "New") with { EmailCts = "keeper@example.com", FsaNumber = " ", AssistedDigital = "Yes" },
+            Item(8, "01/036/8001", "7", "New") with { ErrorCode = "07", ErrorCodeDescription = "Spol's own words", AssistedDigital = "no" },
+            Item(9, "C3161", "4", "New") with { AssistedDigital = "Unknown" }
+        };
+
+        var rows = SpolRowMapper.Project(Read(items), number => number == "4" ? rule : null).Rows;
+
+        var described = rows.Single(r => r.RowNumber == 7);
+        Assert.Equal(("01/036/8000", "4", true), (described.Cph, described.RuleId, described.AssistedDigital));
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["cph"] = "01/036/8000", ["ruleNumber"] = "4", ["spolItemId"] = "7", ["errorCode"] = "04",
+                ["errorDescription"] = "No-email-address-in-CTS-or-Sam", ["ctsEmail"] = "keeper@example.com"
+            },
+            described.Context);
+
+        // A rule Cleanse does not have keeps SPOL's description.
+        var unknownRule = rows.Single(r => r.RowNumber == 8);
+        Assert.Equal((false, "07", "Spol's own words"),
+            (unknownRule.AssistedDigital, unknownRule.Context!["errorCode"], unknownRule.Context["errorDescription"]));
+
+        // Not a CPH, so nothing can be raised from it.
+        var notACph = rows.Single(r => r.RowNumber == 9);
+        Assert.Null(notACph.Context);
+        Assert.Null(notACph.AssistedDigital);
+    }
+
+    [Fact]
+    public void A_collapsed_duplicate_keeps_the_contact_dates_of_every_copy()
+    {
+        var row = Assert.Single(Project(
+            Item(1, "06/206/0015", "9", "New", first: "2026-01-19T00:00:00Z", letter: "2026-01-20T00:00:00Z"),
+            Item(2, "06/206/0015", "9", "Completed", first: "2026-01-19T00:00:00Z", second: "2026-02-02T00:00:00Z")).Rows);
+
+        Assert.Equal(
+            ["1st Contact Date@2026-01-19", "Letter/email sent@2026-01-20", "2nd Contact Date@2026-02-02"],
+            row.Contacts.Select(c => $"{c.Column}@{c.AtUtc:yyyy-MM-dd}"));
+    }
+
+    [Fact]
+    public void Batches_never_split_a_holding_between_them()
+    {
+        var rows = Project(
+            Item(1, "01/036/8000", "1", "New"),
+            Item(2, "01/036/8001", "1", "New"),
+            Item(3, "01/036/8001", "2", "New"),
+            Item(4, "01/036/8001", "4", "New"),
+            Item(5, "01/036/8002", "1", "New")).Rows;
+
+        var batches = SpolRowMapper.ByHolding(rows, 2).ToList();
+
+        Assert.Equal(
+            [["01/036/8000"], ["01/036/8001", "01/036/8001", "01/036/8001"], ["01/036/8002"]],
+            batches.Select(batch => batch.Select(row => row.Cph).ToArray()));
     }
 
     private static string Fingerprint(SpolBatch batch) =>

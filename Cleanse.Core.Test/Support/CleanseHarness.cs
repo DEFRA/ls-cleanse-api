@@ -48,6 +48,10 @@ internal sealed class CleanseHarness : IDisposable
 
     public InMemoryHoldingStore Holdings => _provider.GetRequiredService<InMemoryHoldingStore>();
 
+    public InMemoryHoldingActivityStore Activity => _provider.GetRequiredService<InMemoryHoldingActivityStore>();
+
+    public InMemoryCodedValueStore CodedValues => _provider.GetRequiredService<InMemoryCodedValueStore>();
+
     public InMemoryImportJobStore Imports => _provider.GetRequiredService<InMemoryImportJobStore>();
 
     public InMemorySpolDatasetStore Datasets => _provider.GetRequiredService<InMemorySpolDatasetStore>();

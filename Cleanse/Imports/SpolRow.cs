@@ -15,6 +15,13 @@ public sealed record SpolRow
 
     public string? RuleNo { get; init; }
 
+    /// <summary>The rule's name, error code and error description as SPOL gives them.</summary>
+    public string? RuleName { get; init; }
+
+    public string? ErrorCode { get; init; }
+
+    public string? ErrorDescription { get; init; }
+
     public string? Status { get; init; }
 
     public string? Notes { get; init; }
@@ -38,6 +45,15 @@ public sealed record SpolRow
     public DateTimeOffset? DateComplete { get; init; }
 
     public IReadOnlyList<ExternalContactEvent> Contacts { get; init; } = [];
+
+    /// <summary>SPOL's Assisted Digital: Yes is true, No is false, anything else says nothing.</summary>
+    public bool? AssistedDigital { get; init; }
+
+    /// <summary>
+    /// What SPOL holds about the anomaly, such as the CTS and SAM email addresses, by the context
+    /// key an issue raised from SPOL keeps each under. Blank values are left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Details { get; init; } = new Dictionary<string, string>();
 
     public bool IsKeyed => !string.IsNullOrWhiteSpace(Cph) && !string.IsNullOrWhiteSpace(RuleNo);
 

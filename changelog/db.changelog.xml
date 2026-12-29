@@ -178,4 +178,12 @@
                  stripComments="false"/>
     </changeSet>
 
+    <changeSet id="0019-spol-import-rules" author="cleanse" runOnChange="false" runInTransaction="false">
+        <comment>SPOL import rules: issues raised from SPOL, the holding's SPOL lock and assisted digital flag, actions recorded from SPOL and who they are credited to, the import's new counts, and where the dashboard's actions start. Adds empty or zero columns; changes no existing data.</comment>
+        <sqlFile path="sql/0019_spol_import_rules.sql"
+                 relativeToChangelogFile="true"
+                 splitStatements="false"
+                 stripComments="false"/>
+    </changeSet>
+
 </databaseChangeLog>

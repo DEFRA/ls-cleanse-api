@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Domain;
 using Cleanse.Storage.Sqlite.Schema;
@@ -9,7 +10,7 @@ internal sealed class SqliteHoldingStore(CleanseSqliteDatabase database) : IHold
 {
     private const string Columns =
         "group_id, cph, assigned_to, assigned_user_id, assigned_user_full_name, " +
-        "assignment_detached_at_utc, created_at_utc, updated_at_utc, version";
+        "assignment_detached_at_utc, created_at_utc, updated_at_utc, version, spol_locked_at_utc, assisted_digital";
 
     public async Task<Holding?> GetAsync(HoldingKey key, CancellationToken cancellationToken = default)
     {
@@ -74,7 +75,7 @@ internal sealed class SqliteHoldingStore(CleanseSqliteDatabase database) : IHold
             ? $"""
               INSERT INTO holdings ({Columns})
               VALUES ($group_id, $cph, $assigned_to, $assigned_user_id, $assigned_user_full_name,
-                      $detached_at, $created_at, $updated_at, $version)
+                      $detached_at, $created_at, $updated_at, $version, $locked_at, $assisted_digital)
               ON CONFLICT (group_id, cph) DO NOTHING
               """
             : """
@@ -84,7 +85,9 @@ internal sealed class SqliteHoldingStore(CleanseSqliteDatabase database) : IHold
                   assigned_user_full_name = $assigned_user_full_name,
                   assignment_detached_at_utc = $detached_at,
                   updated_at_utc = $updated_at,
-                  version = $version
+                  version = $version,
+                  spol_locked_at_utc = $locked_at,
+                  assisted_digital = $assisted_digital
               WHERE group_id = $group_id AND cph = $cph AND version = $expected_version
               """;
 
@@ -96,6 +99,8 @@ internal sealed class SqliteHoldingStore(CleanseSqliteDatabase database) : IHold
         command.Bind("$detached_at", snapshot.AssignmentDetachedAtUtc?.ToText());
         command.Bind("$updated_at", snapshot.UpdatedAtUtc.ToText());
         command.Bind("$version", snapshot.Version);
+        command.Bind("$locked_at", snapshot.SpolLockedAtUtc?.ToText());
+        command.Bind("$assisted_digital", snapshot.AssistedDigital is { } flag ? flag ? 1 : 0 : null);
         if (expectedVersion == 0)
         {
             command.Bind("$created_at", snapshot.CreatedAtUtc.ToText());
@@ -117,7 +122,9 @@ internal sealed class SqliteHoldingStore(CleanseSqliteDatabase database) : IHold
         reader.IsDBNull(5) ? null : SqliteMappings.ToTimestamp(reader.GetString(5)),
         SqliteMappings.ToTimestamp(reader.GetString(6)),
         SqliteMappings.ToTimestamp(reader.GetString(7)),
-        reader.GetInt32(8)));
+        reader.GetInt32(8),
+        reader.IsDBNull(9) ? null : SqliteMappings.ToTimestamp(reader.GetString(9)),
+        reader.IsDBNull(10) ? null : reader.GetInt64(10) != 0));
 }
 
 internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database) : IHoldingActivityStore
@@ -127,7 +134,12 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
 
     private const string ActionColumns =
         "id, batch_id, group_id, cph, action_type_id, action_type_name, created_at_utc, " +
-        "created_by_id, created_by_display_name, created_by_kind";
+        "created_by_id, created_by_display_name, created_by_kind, source, credited_user_id, credited_user_name";
+
+    private const string ActionValues = """
+        ($id, $batch_id, $group_id, $cph, $action_type_id, $action_type_name, $created_at_utc,
+         $created_by_id, $created_by_display_name, $created_by_kind, $source, $credited_user_id, $credited_user_name)
+        """;
 
     public async Task AddNoteAsync(HoldingNote note, CancellationToken cancellationToken = default)
     {
@@ -149,27 +161,70 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
 
         foreach (var action in actions)
         {
-            var snapshot = action.ToSnapshot();
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = $"""
-                INSERT INTO holding_actions ({ActionColumns})
-                VALUES ($id, $batch_id, $group_id, $cph, $action_type_id, $action_type_name, $created_at_utc,
-                        $created_by_id, $created_by_display_name, $created_by_kind)
-                """;
-            command.Bind("$id", snapshot.Id.ToString());
-            command.Bind("$batch_id", snapshot.BatchId.ToString());
-            command.Bind("$group_id", snapshot.GroupId);
-            command.Bind("$cph", snapshot.Cph);
-            command.Bind("$action_type_id", snapshot.ActionTypeId.ToString());
-            command.Bind("$action_type_name", snapshot.ActionTypeName);
-            BindCreated(command, snapshot.CreatedAtUtc, snapshot.CreatedBy);
+            command.CommandText = $"INSERT INTO holding_actions ({ActionColumns}) VALUES {ActionValues}";
+            BindAction(command, action.ToSnapshot());
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
         if (note is not null)
         {
             await InsertNoteAsync(connection, transaction, note, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task SaveSpolActionsAsync(
+        string groupId,
+        IReadOnlyCollection<HoldingAction> actions,
+        IReadOnlyCollection<string> replacing,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(replacing);
+
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        if (replacing.Count > 0)
+        {
+            // JSON arrays rather than a placeholder each, so a large batch stays within SQLite's limit.
+            await using var remove = connection.CreateCommand();
+            remove.Transaction = transaction;
+            remove.CommandText = """
+                DELETE FROM holding_actions
+                WHERE group_id = $group_id
+                  AND source = $source
+                  AND cph IN (SELECT value FROM json_each($cphs))
+                  AND id NOT IN (SELECT value FROM json_each($ids))
+                """;
+            remove.Bind("$group_id", groupId);
+            remove.Bind("$source", HoldingAction.SpolSource);
+            remove.Bind("$cphs", JsonSerializer.Serialize(replacing.Distinct(StringComparer.Ordinal)));
+            remove.Bind("$ids", JsonSerializer.Serialize(actions.Select(action => action.Id.ToString())));
+            await remove.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        foreach (var action in actions)
+        {
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"""
+                INSERT INTO holding_actions ({ActionColumns}) VALUES {ActionValues}
+                ON CONFLICT (id) DO UPDATE SET
+                    batch_id = excluded.batch_id,
+                    action_type_id = excluded.action_type_id,
+                    action_type_name = excluded.action_type_name,
+                    created_at_utc = excluded.created_at_utc,
+                    credited_user_id = excluded.credited_user_id,
+                    credited_user_name = excluded.credited_user_name
+                WHERE holding_actions.source = excluded.source
+                """;
+            BindAction(command, action.ToSnapshot());
+            await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -242,10 +297,27 @@ internal sealed class SqliteHoldingActivityStore(CleanseSqliteDatabase database)
                 Guid.Parse(reader.GetString(4)),
                 reader.GetString(5),
                 SqliteMappings.ToTimestamp(reader.GetString(6)),
-                SqliteMappings.RebuildActor(reader.GetString(7), reader.GetString(8), reader.GetString(9)))));
+                SqliteMappings.RebuildActor(reader.GetString(7), reader.GetString(8), reader.GetString(9)),
+                reader.IsDBNull(10) ? null : reader.GetString(10),
+                reader.IsDBNull(11) ? null : Guid.Parse(reader.GetString(11)),
+                reader.IsDBNull(12) ? null : reader.GetString(12))));
         }
 
         return found;
+    }
+
+    private static void BindAction(SqliteCommand command, HoldingActionSnapshot snapshot)
+    {
+        command.Bind("$id", snapshot.Id.ToString());
+        command.Bind("$batch_id", snapshot.BatchId.ToString());
+        command.Bind("$group_id", snapshot.GroupId);
+        command.Bind("$cph", snapshot.Cph);
+        command.Bind("$action_type_id", snapshot.ActionTypeId.ToString());
+        command.Bind("$action_type_name", snapshot.ActionTypeName);
+        BindCreated(command, snapshot.CreatedAtUtc, snapshot.CreatedBy);
+        command.Bind("$source", snapshot.Source);
+        command.Bind("$credited_user_id", snapshot.CreditedUserId?.ToString());
+        command.Bind("$credited_user_name", snapshot.CreditedUserName);
     }
 
     private static async Task InsertNoteAsync(

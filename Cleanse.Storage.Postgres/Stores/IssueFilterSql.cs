@@ -89,6 +89,12 @@ internal static class IssueFilterSql
             predicates.Add(unassigned ? $"NOT {assigned}" : assigned);
         }
 
+        if (filter.AssistedDigital is { } assistedDigital)
+        {
+            var marked = HoldingExists($"h.{Db.Holding.AssistedDigital}");
+            predicates.Add(assistedDigital ? marked : $"NOT {marked}");
+        }
+
         if (filter.CreatedAfterUtc is { } createdAfter)
         {
             Add($"{Db.Issue.CreatedAtUtc} >= @f_created_after",
@@ -115,12 +121,16 @@ internal static class IssueFilterSql
 
         if (filter.MinimumAge is { } minimumAge)
         {
-            Add($"{Db.Issue.CreatedAtUtc} <= @f_raised_by",
-                "f_raised_by", minimumAge.RaisedByUtc, NpgsqlDbType.TimestampTz);
-
-            // Comparing intervals counts a day as 24 hours, as the other providers do, whatever the session time zone.
-            Add($"({Db.Issue.DeactivatedAtUtc} IS NULL OR {Db.Issue.DeactivatedAtUtc} - {Db.Issue.CreatedAtUtc} >= @f_minimum_age)",
-                "f_minimum_age", minimumAge.Age, NpgsqlDbType.Interval);
+            // An issue raised from SPOL is always old enough: SPOL had it first. Comparing intervals
+            // counts a day as 24 hours, as the other providers do, whatever the session time zone.
+            predicates.Add($"""
+                ({Db.Issue.SpolExclusive} OR (
+                    {Db.Issue.CreatedAtUtc} <= @f_raised_by
+                    AND ({Db.Issue.DeactivatedAtUtc} IS NULL OR {Db.Issue.DeactivatedAtUtc} - {Db.Issue.CreatedAtUtc} >= @f_minimum_age)
+                ))
+                """);
+            parameters.Add(new NpgsqlParameter("f_raised_by", NpgsqlDbType.TimestampTz) { Value = minimumAge.RaisedByUtc });
+            parameters.Add(new NpgsqlParameter("f_minimum_age", NpgsqlDbType.Interval) { Value = minimumAge.Age });
         }
 
         if (filter.ContextMatches is { Count: > 0 } context)

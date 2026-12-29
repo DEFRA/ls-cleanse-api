@@ -238,6 +238,35 @@ public abstract class IssueStoreContractTests
     }
 
     [Fact]
+    public async Task An_issue_raised_from_SPOL_round_trips_and_no_sweep_closes_it()
+    {
+        var spol = TestData.SpolIssue("12/345/6789");
+        var store = await SeedAsync(TestData.NewIssue("12/345/6790", runId: "run-1"));
+        Assert.True(await store.SaveAsync(spol, 0));
+
+        Assert.Equal(spol.ToSnapshot(), (await store.GetAsync(spol.Id))!.ToSnapshot());
+        Assert.Equal(1, await store.DeactivateStaleAsync(TestData.Group, "run-2", Night2));
+        Assert.Equal(IssueStatus.Active, (await store.GetAsync(spol.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task A_batch_never_replaces_an_issue_raised_from_SPOL_but_saves_its_own_changes()
+    {
+        var spol = TestData.SpolIssue("12/345/6789");
+        var store = CreateStore();
+        Assert.True(await store.SaveAsync(spol, 0));
+
+        // The rules finding the same anomaly give the same id.
+        await store.SaveBatchAsync([TestData.NewIssue("12/345/6789", runId: "run-2", at: Night2)]);
+        var kept = (await store.GetAsync(spol.Id))!;
+        Assert.Equal(spol.ToSnapshot(), kept.ToSnapshot());
+
+        Assert.True(kept.Suppress(Night2.AddDays(5), Night2).IsSuccess);
+        await store.SaveBatchAsync([kept]);
+        Assert.Equal(Night2.AddDays(5), (await store.GetAsync(spol.Id))!.SuppressionExpiresAtUtc);
+    }
+
+    [Fact]
     public async Task Expired_suppressions_are_returned_oldest_first_and_capped()
     {
         var store = CreateStore();
@@ -600,6 +629,36 @@ public abstract class IssueStoreContractTests
         Assert.Equal("A", group.Key);
         Assert.Equal(3, group.IssueCount);
         Assert.Equal(3, group.Issues.Count);
+    }
+
+    [Fact]
+    public async Task Search_filters_on_assisted_digital_and_lists_an_issue_from_SPOL_however_young()
+    {
+        var store = await SeedAsync(
+            TestData.NewIssue("01/001/0001", at: Night1.AddDays(-20)),
+            TestData.NewIssue("01/001/0002", at: Night1.AddDays(-20)),
+            TestData.NewIssue("01/001/0003", at: Night1.AddDays(-20)));
+        Assert.True(await store.SaveAsync(TestData.SpolIssue("01/001/0004", at: Night1), 0));
+
+        var holdings = CreateHoldingStore();
+        foreach (var (cph, assistedDigital) in new[] { ("01/001/0001", true), ("01/001/0002", false) })
+        {
+            var holding = Holding.New(new HoldingKey(TestData.Group, cph), Night1);
+            holding.SyncAssistedDigital(assistedDigital, Night1);
+            Assert.True(await holdings.SaveAsync(holding, 0));
+        }
+
+        var only = await store.SearchAsync(new IssueFilter { AssistedDigital = true });
+        Assert.Equal(TestData.Key("01/001/0001").Value, Assert.Single(only.Items).Id.Value);
+
+        // Everything else, including holdings nobody has said either way about.
+        var others = await store.SearchAsync(new IssueFilter { AssistedDigital = false });
+        Assert.Equal(3, others.TotalCount);
+        Assert.DoesNotContain(others.Items, issue => issue.Id == TestData.Key("01/001/0001"));
+        Assert.Equal(1, (await store.SearchGroupedAsync(new IssueFilter { AssistedDigital = true }, "cph")).TotalCount);
+
+        // SPOL had it open already, so it is not held back to see whether the rules still find it.
+        Assert.Equal(4, (await store.SearchAsync(OldEnough(Night1))).TotalCount);
     }
 
     [Fact]

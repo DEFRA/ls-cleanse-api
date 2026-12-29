@@ -51,6 +51,7 @@ public static class CleanseCoreServiceCollectionExtensions
         services.TryAddTransient<ICleanseDispatcher, CleanseDispatcher>();
         services.TryAddTransient<IssueMutator>();
         services.TryAddTransient<IssueReadModel>();
+        services.TryAddTransient<SpolLock>();
         services.TryAddTransient<IUserDirectory, UserDirectory>();
 
         AddCommand<StartRunCommand, RuleRunDto, StartRunCommandHandler>(services);
@@ -74,6 +75,7 @@ public static class CleanseCoreServiceCollectionExtensions
         AddCommand<AddIssueHistoryCommand, IssueHistoryEntryDto, AddIssueHistoryCommandHandler>(services);
 
         AddCommand<AssignHoldingCommand, HoldingDto, AssignHoldingCommandHandler>(services);
+        AddCommand<SetHoldingAssistedDigitalCommand, HoldingDto, SetHoldingAssistedDigitalCommandHandler>(services);
         AddCommand<AddHoldingNoteCommand, HoldingNoteDto, AddHoldingNoteCommandHandler>(services);
         AddCommand<RecordHoldingActionsCommand, RecordedHoldingActionsDto, RecordHoldingActionsCommandHandler>(services);
         AddCommand<UpdateHoldingIssuesCommand, HoldingIssuesUpdatedDto, UpdateHoldingIssuesCommandHandler>(services);

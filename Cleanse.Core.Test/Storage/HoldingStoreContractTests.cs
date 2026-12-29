@@ -34,12 +34,15 @@ public abstract class HoldingStoreContractTests
         var store = CreateStore();
         var holding = AssignedTo("Alice");
         holding.AssignKnownUser(null, Night1.AddHours(1));
+        holding.SetAssistedDigital(true, Night1.AddHours(2));
 
         Assert.True(await store.SaveAsync(holding, 0));
 
         var loaded = await store.GetAsync(Key);
         Assert.Equal(holding.ToSnapshot(), loaded!.ToSnapshot());
         Assert.Equal(Night1.AddHours(1), loaded.AssignmentDetachedAtUtc);
+        Assert.Equal(Night1.AddHours(1), loaded.SpolLockedAtUtc);
+        Assert.True(loaded.AssistedDigital);
     }
 
     [Fact]
@@ -171,6 +174,42 @@ public abstract class HoldingActivityStoreContractTests
             stored.Skip(1).Select(a => a.ToSnapshot()).OrderBy(s => s.ActionTypeName, StringComparer.Ordinal));
         Assert.Equal("No answer", Assert.Single(await store.GetNotesAsync(Key, 10)).Text);
         Assert.Empty(await store.GetActionsAsync(new HoldingKey(TestData.Group, "01/036/8001"), 10));
+    }
+
+    [Fact]
+    public async Task Actions_from_SPOL_are_saved_by_id_and_removed_only_from_the_holdings_being_replaced()
+    {
+        var store = CreateStore();
+        var called = await ActionTypeAsync("Phone call");
+        var neighbour = new HoldingKey(TestData.Group, "01/036/8001");
+        var importer = Actor.Machine("spol", "SPOL");
+        var alice = TestData.SpolUser(Guid.Parse("0a1ce000-0000-4000-8000-000000000001"), "Alice Smith");
+        HoldingAction Spol(int n, HoldingKey key, DateTimeOffset at, KnownUser? credited = null) =>
+            HoldingAction.FromSpol(Guid.Parse($"00000000-0000-4000-8000-{n:D12}"), Guid.Parse($"00000000-0000-4000-9000-{n:D12}"),
+                key, called, at, importer, credited);
+
+        var recordedInCleanse = HoldingAction.Create(Guid.CreateVersion7(Night1), Key, called, TestData.Alice, Night1);
+        await store.AddActionsAsync([recordedInCleanse], null);
+        await store.SaveSpolActionsAsync(
+            TestData.Group, [Spol(1, Key, Night1, alice), Spol(2, Key, Night1.AddDays(1)), Spol(3, neighbour, Night1)], [Key.Cph, neighbour.Cph]);
+
+        Assert.Equal(3, (await store.GetActionsAsync(Key, 10)).Count);
+        Assert.Equal(
+            Spol(1, Key, Night1, alice).ToSnapshot(),
+            Assert.Single(await store.GetActionsAsync(Key, 10), action => action.CreditedUserId is not null).ToSnapshot());
+
+        // The first again, now dated earlier and credited to nobody; the second no longer in SPOL.
+        await store.SaveSpolActionsAsync(TestData.Group, [Spol(1, Key, Night1.AddHours(-1))], [Key.Cph]);
+
+        var kept = await store.GetActionsAsync(Key, 10);
+        Assert.Equal(
+            new[] { recordedInCleanse.ToSnapshot(), Spol(1, Key, Night1.AddHours(-1)).ToSnapshot() },
+            kept.Select(action => action.ToSnapshot()));
+        Assert.Single(await store.GetActionsAsync(neighbour, 10));
+
+        // Nothing at the holdings not being replaced is removed.
+        await store.SaveSpolActionsAsync(TestData.Group, [], []);
+        Assert.Equal(2, (await store.GetActionsAsync(Key, 10)).Count);
     }
 }
 

@@ -23,7 +23,7 @@ public static class IssueEndpoints
         group.MapGet(string.Empty, Search)
             .WithName("SearchIssues")
             .WithSummary("Search issues.")
-            .WithDescription("Filter by assignedUserId (nonempty GUID), or unassigned=true for issues whose holding has no assignee. Assignment belongs to the holding: an issue matches through the holding its CPH names. These filters cannot be combined. Omitted filters or unassigned=false include all assignments. applyMinimumAge=true leaves out issues raised fewer days ago than the minimumIssueAgeDays setting, and those the rules closed before they reached that age.")
+            .WithDescription("Filter by assignedUserId (nonempty GUID), or unassigned=true for issues whose holding has no assignee. Assignment belongs to the holding: an issue matches through the holding its CPH names. These filters cannot be combined. Omitted filters or unassigned=false include all assignments. assistedDigital=only keeps the issues whose holding is marked assisted digital, and assistedDigital=exclude keeps the rest, including holdings nobody has said either way about. applyMinimumAge=true leaves out issues raised fewer days ago than the minimumIssueAgeDays setting, and those the rules closed before they reached that age, but never an issue raised from SPOL (spolExclusive).")
             .Produces<PagedResult<IssueDto>>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         group.MapGet("/by-cph", SearchByCph)
