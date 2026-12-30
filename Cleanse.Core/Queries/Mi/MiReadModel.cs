@@ -46,10 +46,24 @@ internal static class MiReadModel
                 refresh.Issues,
                 refresh.Events,
                 refresh.Mismatches,
-                now - refresh.CheckedAtUtc > options.MiStaleAfter);
+                now - refresh.CheckedAtUtc > options.MiStaleAfter,
+                ActivityFromUtc: refresh.ActivityFromUtc);
 
     public static DateOnly? HistoryFromDay(MiRefreshRecord? refresh) =>
         refresh?.HistoryFromUtc is { } from ? MiCalendar.UkDay(from) : null;
+
+    /// <summary>
+    /// The first day the work figures can show: where the history starts, or the day of the
+    /// earliest action or note when that is before it, as an action from SPOL can be.
+    /// </summary>
+    public static DateOnly? WorkFromDay(MiRefreshRecord? refresh)
+    {
+        var history = HistoryFromDay(refresh);
+        DateOnly? activity = refresh?.ActivityFromUtc is { } from ? MiCalendar.UkDay(from) : null;
+        return history is { } first && activity is { } earliest
+            ? earliest < first ? earliest : first
+            : history ?? activity;
+    }
 
     public static MiPeriodDto ToDto(MiPeriod period, DateOnly? historyFromDay)
     {

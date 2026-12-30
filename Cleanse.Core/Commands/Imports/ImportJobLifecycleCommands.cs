@@ -5,9 +5,10 @@ using Cleanse.Core.Domain.Imports;
 
 namespace Cleanse.Core.Commands.Imports;
 
+/// <summary>Finishes an import, counting the issues raised from SPOL its group has now.</summary>
 public sealed record CompleteImportJobCommand(Guid ImportJobId) : ICommand<ImportJobDto>;
 
-internal sealed class CompleteImportJobCommandHandler(IImportJobStore imports, TimeProvider clock)
+internal sealed class CompleteImportJobCommandHandler(IImportJobStore imports, IIssueStore issues, TimeProvider clock)
     : ICommandHandler<CompleteImportJobCommand, ImportJobDto>
 {
     public async Task<Result<ImportJobDto>> HandleAsync(
@@ -22,7 +23,11 @@ internal sealed class CompleteImportJobCommandHandler(IImportJobStore imports, T
             return DomainErrors.ImportNotFound(command.ImportJobId);
         }
 
-        var completed = job.Complete(clock.GetUtcNow());
+        var spolIssues = await issues.SearchAsync(
+            new IssueFilter { GroupId = job.GroupId, SpolExclusive = true, Page = new PageRequest(1, 1) },
+            cancellationToken);
+
+        var completed = job.Complete(clock.GetUtcNow(), (int)spolIssues.TotalCount);
         if (completed.IsFailure)
         {
             return completed.ToFailure<ImportJobDto>();

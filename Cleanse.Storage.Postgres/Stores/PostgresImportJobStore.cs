@@ -198,7 +198,8 @@ internal sealed class PostgresImportJobStore(CleanseDbContext db) : IImportJobSt
         Enum.Parse<ImportJobStatus>(row.Status),
         new ImportJobCounters(
             row.TotalRows, row.ProcessedRows, row.Matched, row.Unmatched,
-            row.DuplicatesCollapsed, row.Invalid, row.UsersCreated),
+            row.DuplicatesCollapsed, row.Invalid, row.UsersCreated,
+            row.IssuesCreated, row.ClosedUnmatched, row.Locked, row.NoLongerFound, row.ActionsRecorded),
         row.RequestedBy,
         row.CreatedAtUtc,
         row.StartedAtUtc,
@@ -208,7 +209,8 @@ internal sealed class PostgresImportJobStore(CleanseDbContext db) : IImportJobSt
         row.Version,
         row.TenantId,
         row.ClientId,
-        row.DatasetId));
+        row.DatasetId,
+        RowMappings.DeserialiseStatistics(row.Statistics)));
 
     private static ImportJobRow ToRow(ImportJobSnapshot snapshot) => new()
     {
@@ -227,6 +229,12 @@ internal sealed class PostgresImportJobStore(CleanseDbContext db) : IImportJobSt
         DuplicatesCollapsed = snapshot.Counters.DuplicatesCollapsed,
         Invalid = snapshot.Counters.Invalid,
         UsersCreated = snapshot.Counters.UsersCreated,
+        IssuesCreated = snapshot.Counters.IssuesCreated,
+        ClosedUnmatched = snapshot.Counters.ClosedUnmatched,
+        Locked = snapshot.Counters.Locked,
+        NoLongerFound = snapshot.Counters.NoLongerFound,
+        ActionsRecorded = snapshot.Counters.ActionsRecorded,
+        Statistics = RowMappings.SerialiseStatistics(snapshot.Statistics),
         RequestedBy = snapshot.RequestedBy,
         CreatedAtUtc = snapshot.CreatedAtUtc,
         StartedAtUtc = snapshot.StartedAtUtc,

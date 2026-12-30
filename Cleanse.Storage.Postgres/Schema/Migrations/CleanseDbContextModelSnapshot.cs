@@ -240,6 +240,14 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("text")
                         .HasColumnName("created_by_kind");
 
+                    b.Property<Guid?>("CreditedUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credited_user_id");
+
+                    b.Property<string>("CreditedUserName")
+                        .HasColumnType("text")
+                        .HasColumnName("credited_user_name");
+
                     b.Property<string>("GroupId")
                         .IsRequired()
                         .HasColumnType("text")
@@ -251,6 +259,11 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnName("sequence");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Sequence"));
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
 
                     b.HasKey("Id");
 
@@ -355,9 +368,17 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("assignment_detached_at_utc");
 
+                    b.Property<bool?>("AssistedDigital")
+                        .HasColumnType("boolean")
+                        .HasColumnName("assisted_digital");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
+
+                    b.Property<DateTimeOffset?>("SpolLockedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("spol_locked_at_utc");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -422,6 +443,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("ActionsRecorded")
+                        .HasColumnType("integer")
+                        .HasColumnName("actions_recorded");
+
                     b.Property<string>("BlobKey")
                         .HasColumnType("text")
                         .HasColumnName("blob_key");
@@ -429,6 +454,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                     b.Property<string>("ClientId")
                         .HasColumnType("text")
                         .HasColumnName("client_id");
+
+                    b.Property<int>("ClosedUnmatched")
+                        .HasColumnType("integer")
+                        .HasColumnName("closed_unmatched");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -468,9 +497,21 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("invalid");
 
+                    b.Property<int>("IssuesCreated")
+                        .HasColumnType("integer")
+                        .HasColumnName("issues_created");
+
+                    b.Property<int>("Locked")
+                        .HasColumnType("integer")
+                        .HasColumnName("locked");
+
                     b.Property<int>("Matched")
                         .HasColumnType("integer")
                         .HasColumnName("matched");
+
+                    b.Property<int>("NoLongerFound")
+                        .HasColumnType("integer")
+                        .HasColumnName("no_longer_found");
 
                     b.Property<int>("ProcessedRows")
                         .HasColumnType("integer")
@@ -484,6 +525,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                     b.Property<DateTimeOffset?>("StartedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at_utc");
+
+                    b.Property<string>("Statistics")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("statistics");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -673,6 +718,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("run_id");
+
+                    b.Property<bool>("SpolExclusive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("spol_exclusive");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -995,6 +1044,10 @@ namespace Cleanse.Storage.Postgres.Schema.Migrations
                     b.Property<string>("GroupId")
                         .HasColumnType("text")
                         .HasColumnName("group_id");
+
+                    b.Property<DateTimeOffset?>("ActivityFromUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activity_from_utc");
 
                     b.Property<DateTimeOffset>("BuiltAtUtc")
                         .HasColumnType("timestamp with time zone")

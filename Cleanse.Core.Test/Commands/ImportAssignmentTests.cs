@@ -19,8 +19,8 @@ public sealed class ImportAssignmentTests
 
     private static ApplyImportBatchCommandHandler Handler(
         IImportJobStore imports, IIssueStore issues, IUserStore users, IHoldingStore? holdings = null, IAuditStore? audit = null) =>
-        new(imports, issues, holdings ?? new InMemoryHoldingStore(), new InMemoryIssueHistoryStore(),
-            audit ?? new InMemoryAuditStore(), users, TimeProvider.System);
+        new(imports, issues, holdings ?? new InMemoryHoldingStore(), new InMemoryHoldingActivityStore(),
+            new InMemoryCodedValueStore(), audit ?? new InMemoryAuditStore(), users, TimeProvider.System);
 
     private static HoldingKey KeyOf(Issue issue) => HoldingKey.For(issue)!.Value;
 

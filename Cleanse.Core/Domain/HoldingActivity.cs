@@ -92,18 +92,26 @@ public sealed record HoldingActionSnapshot(
     Guid ActionTypeId,
     string ActionTypeName,
     DateTimeOffset CreatedAtUtc,
-    Actor CreatedBy);
+    Actor CreatedBy,
+    string? Source = null,
+    Guid? CreditedUserId = null,
+    string? CreditedUserName = null);
 
 /// <summary>
 /// One thing a caseworker did about a holding, of one admin-defined action type. Stored and
 /// counted on its own, so MI can say which actions are taken and by whom. Actions saved together
-/// share a <see cref="BatchId"/>. Recording one never changes an issue.
+/// share a <see cref="BatchId"/>. Recording one never changes an issue. An action from SPOL is
+/// something done before the work moved to Cleanse: the import records it, and credits it to the
+/// person SPOL had the item with.
 /// </summary>
 public sealed class HoldingAction
 {
+    /// <summary>The <see cref="Source"/> of an action recorded from a SPOL contact date.</summary>
+    public const string SpolSource = "spol";
+
     private HoldingAction(
         Guid id, Guid batchId, HoldingKey holding, Guid actionTypeId, string actionTypeName,
-        DateTimeOffset createdAtUtc, Actor createdBy)
+        DateTimeOffset createdAtUtc, Actor createdBy, string? source, Guid? creditedUserId, string? creditedUserName)
     {
         Id = id;
         BatchId = batchId;
@@ -112,6 +120,9 @@ public sealed class HoldingAction
         ActionTypeName = actionTypeName;
         CreatedAtUtc = createdAtUtc;
         CreatedBy = createdBy;
+        Source = source;
+        CreditedUserId = creditedUserId;
+        CreditedUserName = creditedUserName;
     }
 
     public Guid Id { get; }
@@ -129,6 +140,17 @@ public sealed class HoldingAction
 
     public Actor CreatedBy { get; }
 
+    /// <summary>Null for an action recorded in Cleanse; <see cref="SpolSource"/> for one from SPOL.</summary>
+    public string? Source { get; }
+
+    /// <summary>Who a SPOL action is credited to, when SPOL named someone Cleanse knows.</summary>
+    public Guid? CreditedUserId { get; }
+
+    /// <summary>The credited user's name when the action was recorded.</summary>
+    public string? CreditedUserName { get; }
+
+    public bool IsFromSpol => string.Equals(Source, SpolSource, StringComparison.Ordinal);
+
     public static HoldingAction Create(
         Guid batchId, HoldingKey holding, CodedValue actionType, Actor createdBy, DateTimeOffset now)
     {
@@ -140,7 +162,25 @@ public sealed class HoldingAction
         }
 
         return new HoldingAction(
-            Guid.CreateVersion7(now), batchId, holding, actionType.Id, actionType.Name, now, createdBy);
+            Guid.CreateVersion7(now), batchId, holding, actionType.Id, actionType.Name, now, createdBy, null, null, null);
+    }
+
+    /// <summary>
+    /// An action SPOL records as done on <paramref name="at"/>. Its id comes from what it is, so a
+    /// second import of the same item updates it rather than adding another.
+    /// </summary>
+    public static HoldingAction FromSpol(
+        Guid id, Guid batchId, HoldingKey holding, CodedValue actionType, DateTimeOffset at, Actor importer, KnownUser? creditedTo)
+    {
+        ArgumentNullException.ThrowIfNull(actionType);
+        ArgumentNullException.ThrowIfNull(importer);
+        if (actionType.List != CodedList.ActionType)
+        {
+            throw new ArgumentException("An action must be of an action type.", nameof(actionType));
+        }
+
+        return new HoldingAction(
+            id, batchId, holding, actionType.Id, actionType.Name, at, importer, SpolSource, creditedTo?.Id, creditedTo?.FullName);
     }
 
     public static HoldingAction FromSnapshot(HoldingActionSnapshot snapshot)
@@ -153,9 +193,13 @@ public sealed class HoldingAction
             snapshot.ActionTypeId,
             snapshot.ActionTypeName,
             snapshot.CreatedAtUtc,
-            snapshot.CreatedBy);
+            snapshot.CreatedBy,
+            snapshot.Source,
+            snapshot.CreditedUserId,
+            snapshot.CreditedUserName);
     }
 
     public HoldingActionSnapshot ToSnapshot() => new(
-        Id, BatchId, Holding.GroupId, Holding.Cph, ActionTypeId, ActionTypeName, CreatedAtUtc, CreatedBy);
+        Id, BatchId, Holding.GroupId, Holding.Cph, ActionTypeId, ActionTypeName, CreatedAtUtc, CreatedBy,
+        Source, CreditedUserId, CreditedUserName);
 }

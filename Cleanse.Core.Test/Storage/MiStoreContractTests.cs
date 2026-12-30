@@ -68,7 +68,7 @@ public abstract class MiStoreContractTests
     ];
 
     private static MiSummary Sample(string group = Group, string fingerprint = "fingerprint-1") => new(
-        new MiRefreshRecord(group, At, At, fingerprint, MiProjector.Version, 1234, At.AddDays(-30), 3, 7, 1),
+        new MiRefreshRecord(group, At, At, fingerprint, MiProjector.Version, 1234, At.AddDays(-30), 3, 7, 1, At.AddDays(-400)),
         [
             new MiIssueState(group, "issue-1", MiScenarioRules.Rule1, Cph1, IssueStatus.Active, WorkflowStatus.Todo,
                 null, null, At.AddDays(-20), Day1.AddDays(-20), At),
@@ -347,6 +347,35 @@ public abstract class MiStoreContractTests
         var action = Assert.Single(history.Activity, a => a.Unit == MiUnit.Action);
         Assert.Equal((Cph1, phoned.Id, "Phoned the keeper", night.AddDays(3)), (action.Cph, action.ActionTypeId!.Value, action.ActionTypeName!, action.AtUtc));
         Assert.Equal(Cph1, Assert.Single(history.Activity, a => a.Unit == MiUnit.Note).Cph);
+    }
+
+    [Fact]
+    public async Task Issues_and_actions_from_SPOL_are_read_as_from_SPOL_with_whom_the_actions_are_credited_to()
+    {
+        var issues = CreateIssueStore();
+        var activity = CreateActivityStore();
+        var codedValues = CreateCodedValueStore();
+        var night = TestData.Night1;
+
+        var raised = Issue.FromSpol(IssueId.Derive(MiScenarioRules.Rule1, Cph1), Group, MiScenarioRules.Rule1,
+            new ExternalIssueState { WorkflowStatus = WorkflowStatus.Todo, Context = new Dictionary<string, string> { ["cph"] = Cph1 } },
+            night);
+        Assert.True(await issues.SaveAsync(raised, 0));
+        var called = CodedValue.Create(CodedList.ActionType, "Phone call", night).Value;
+        Assert.True(await codedValues.AddAsync(called));
+        await activity.SaveSpolActionsAsync(Group,
+        [
+            HoldingAction.FromSpol(Guid.CreateVersion7(night), Guid.CreateVersion7(night), new HoldingKey(Group, Cph1), called,
+                night.AddDays(-30), Actor.Machine("spol", "SPOL"), TestData.SpolUser(Alice, "Alice Smith"))
+        ], [Cph1]);
+
+        var history = await CreateStore().ReadHistoryAsync(Group);
+
+        Assert.True(Assert.Single(history.Issues).SpolExclusive);
+        var action = Assert.Single(history.Activity);
+        Assert.Equal(
+            (MiUnit.Action, MiSource.Spol, (Guid?)Alice, night.AddDays(-30), called.Id),
+            (action.Unit, action.Source, action.CreditedUserId, action.AtUtc, action.ActionTypeId!.Value));
     }
 
     [Fact]

@@ -37,8 +37,13 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
             {Db.Issue.DeactivatedAtUtc} = EXCLUDED.{Db.Issue.DeactivatedAtUtc},
             {Db.Issue.Version} = EXCLUDED.{Db.Issue.Version},
             {Db.Issue.OutcomeReasonId} = EXCLUDED.{Db.Issue.OutcomeReasonId},
-            {Db.Issue.OutcomeReason} = EXCLUDED.{Db.Issue.OutcomeReason}
+            {Db.Issue.OutcomeReason} = EXCLUDED.{Db.Issue.OutcomeReason},
+            {Db.Issue.SpolExclusive} = EXCLUDED.{Db.Issue.SpolExclusive}
         """;
+
+    /// <summary>The detection path's guard: a rules write never replaces an issue raised from SPOL.</summary>
+    private const string KeepSpolIssues =
+        $"WHERE EXCLUDED.{Db.Issue.SpolExclusive} OR NOT {Db.Issues}.{Db.Issue.SpolExclusive}";
 
     public async Task<Issue?> GetAsync(IssueId id, CancellationToken cancellationToken = default)
     {
@@ -209,7 +214,8 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
 
         sql.AppendLine()
             .AppendLine($"ON CONFLICT ({Db.Issue.Id}) DO UPDATE SET")
-            .Append(UpsertAssignments);
+            .AppendLine(UpsertAssignments)
+            .Append(KeepSpolIssues);
 
         command.CommandText = sql.ToString();
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -277,6 +283,7 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
                     await writer.WriteNullAsync(cancellationToken);
                 }
                 await WriteNullableTextAsync(writer, row.OutcomeReason, cancellationToken);
+                await writer.WriteAsync(row.SpolExclusive, NpgsqlDbType.Boolean, cancellationToken);
             }
 
             await writer.CompleteAsync(cancellationToken);
@@ -287,6 +294,7 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
             SELECT {Db.Issue.AllColumns} FROM {staging}
             ON CONFLICT ({Db.Issue.Id}) DO UPDATE SET
             {UpsertAssignments}
+            {KeepSpolIssues}
             """, connection, transaction))
         {
             await merge.ExecuteNonQueryAsync(cancellationToken);
@@ -315,6 +323,7 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
             WHERE {Db.Issue.GroupId} = @group_id
               AND {Db.Issue.Status} = @active
               AND {Db.Issue.RunId} <> @run_id
+              AND NOT {Db.Issue.SpolExclusive}
             """, connection);
 
         command.Parameters.AddWithValue("inactive", StatusNames.Inactive);
@@ -514,7 +523,8 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
         reader.IsDBNull(19) ? null : reader.GetString(19),
         reader.IsDBNull(20) ? null : reader.GetFieldValue<DateTimeOffset>(20),
         reader.IsDBNull(21) ? null : reader.GetGuid(21),
-        reader.IsDBNull(22) ? null : reader.GetString(22)));
+        reader.IsDBNull(22) ? null : reader.GetString(22),
+        reader.GetBoolean(23)));
 
     internal static void AddIssueParameters(NpgsqlCommand command, IssueRow row, string suffix = "")
     {
@@ -567,6 +577,7 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
         {
             Value = (object?)row.OutcomeReason ?? DBNull.Value
         });
+        command.Parameters.Add(new NpgsqlParameter(names[23], NpgsqlDbType.Boolean) { Value = row.SpolExclusive });
     }
 
     /// <summary>
@@ -582,14 +593,14 @@ internal sealed class PostgresIssueStore(CleanseDbContext db, CleansePostgresOpt
             "notes", "external_notes", "priority", "external_received_at_utc",
             "suppression_expires_at_utc", "context", "created_at_utc", "updated_at_utc",
             "activated_at_utc", "deactivated_at_utc", "version", "assigned_user_id", "assigned_user_full_name",
-            "assignment_detached_at_utc", "outcome_reason_id", "outcome_reason"
+            "assignment_detached_at_utc", "outcome_reason_id", "outcome_reason", "spol_exclusive"
         ]
         :
         [
             $"id{suffix}", $"g{suffix}", $"ru{suffix}", $"rn{suffix}", $"s{suffix}", $"w{suffix}",
             $"a{suffix}", $"n{suffix}", $"xn{suffix}", $"p{suffix}", $"xr{suffix}", $"e{suffix}",
             $"c{suffix}", $"cr{suffix}", $"u{suffix}", $"ac{suffix}", $"de{suffix}", $"v{suffix}",
-            $"au{suffix}", $"an{suffix}", $"ad{suffix}", $"ori{suffix}", $"orn{suffix}"
+            $"au{suffix}", $"an{suffix}", $"ad{suffix}", $"ori{suffix}", $"orn{suffix}", $"sx{suffix}"
         ];
 
     internal static string IssueValuesClause(string suffix = "") =>

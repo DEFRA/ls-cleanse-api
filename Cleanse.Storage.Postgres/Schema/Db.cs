@@ -63,6 +63,7 @@ internal static class Db
         public const string Version = "version";
         public const string OutcomeReasonId = "outcome_reason_id";
         public const string OutcomeReason = "outcome_reason";
+        public const string SpolExclusive = "spol_exclusive";
 
         /// <summary>Insert order. The parameter binding is built from the same order.</summary>
         public static readonly string[] All =
@@ -70,7 +71,8 @@ internal static class Db
             Id, GroupId, RuleId, RunId, Status, WorkflowStatus, AssignedTo, Notes,
             ExternalNotes, Priority, ExternalReceivedAtUtc, SuppressionExpiresAtUtc,
             Context, CreatedAtUtc, UpdatedAtUtc, ActivatedAtUtc, DeactivatedAtUtc, Version,
-            AssignedUserId, AssignedUserFullName, AssignmentDetachedAtUtc, OutcomeReasonId, OutcomeReason
+            AssignedUserId, AssignedUserFullName, AssignmentDetachedAtUtc, OutcomeReasonId, OutcomeReason,
+            SpolExclusive
         ];
 
         public static readonly string AllColumns = string.Join(", ", All);
@@ -90,5 +92,7 @@ internal static class Db
         public const string CreatedAtUtc = "created_at_utc";
         public const string UpdatedAtUtc = "updated_at_utc";
         public const string Version = "version";
+        public const string SpolLockedAtUtc = "spol_locked_at_utc";
+        public const string AssistedDigital = "assisted_digital";
     }
 }

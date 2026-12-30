@@ -14,7 +14,7 @@ namespace Cleanse.Core.Domain.Mi;
 public static class MiProjector
 {
     /// <summary>Bump when the way the summary is worked out changes, so every group is rebuilt.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public static MiSummary Build(
         MiHistory history,
@@ -130,9 +130,12 @@ public static class MiProjector
             var historyFrom = lastResetAtUtc ?? history.FirstRunStartedAtUtc ??
                               (history.Issues.Count == 0 ? null : history.Issues.Min(issue => issue.CreatedAtUtc));
 
+            // Actions from SPOL were taken before the work moved to Cleanse, so can predate the history.
+            DateTimeOffset? activityFrom = history.Activity.Count == 0 ? null : history.Activity.Min(activity => activity.AtUtc);
+
             var refresh = new MiRefreshRecord(
                 history.GroupId, now, now, history.Fingerprint, Version, 0, historyFrom,
-                issueStates.Count, events.Count, _mismatched.Count);
+                issueStates.Count, events.Count, _mismatched.Count, activityFrom);
 
             return new MiSummary(refresh, issueStates, holdingStates, events, daily) { MismatchedIssueIds = _mismatched };
         }
@@ -239,9 +242,13 @@ public static class MiProjector
             issue.Exists = true;
             issue.LastChangedAt = at;
 
-            EmitIssue(issue, at, MiEventKind.Raised, MiSource.Rules, null, null, null, MiOpenChange.Raised);
+            // An issue SPOL raised came with the import, not from a rules run.
+            var (source, change) = issue.Row.SpolExclusive
+                ? (MiSource.Spol, MiOpenChange.Spol)
+                : (MiSource.Rules, MiOpenChange.Raised);
+            EmitIssue(issue, at, MiEventKind.Raised, source, null, null, null, change);
             Count(at, issue, issue.Status, issue.Workflow, +1);
-            UpdateHolding(issue.Holding, at, MiSource.Rules, null, MiOpenChange.Raised);
+            UpdateHolding(issue.Holding, at, source, null, change);
         }
 
         private void SetActive(IssueSim issue, bool active, DateTimeOffset at)
@@ -348,12 +355,13 @@ public static class MiProjector
 
         private void Record(MiHistoryActivity activity)
         {
-            var person = PersonOf(activity.CreatedBy);
+            var fromSpol = activity.Source == MiSource.Spol;
+            var person = fromSpol ? PersonOf(activity.CreditedUserId) : PersonOf(activity.CreatedBy);
             var isAction = activity.Unit == MiUnit.Action;
 
             Emit(new MiEvent(
                 history.GroupId, 0, activity.AtUtc, MiCalendar.UkDay(activity.AtUtc), activity.Unit,
-                isAction ? MiEventKind.Action : MiEventKind.Note, MiSource.Cleanse,
+                isAction ? MiEventKind.Action : MiEventKind.Note, fromSpol ? MiSource.Spol : MiSource.Cleanse,
                 null, null, activity.Cph, person?.Id, person?.Name,
                 null, null, null, null, activity.ActionTypeId, activity.ActionTypeName, null, 0));
 
@@ -503,6 +511,9 @@ public static class MiProjector
             people.TryGetValue(id, out var name)
                 ? (id, name)
                 : null;
+
+        private (Guid Id, string Name)? PersonOf(Guid? userId) =>
+            userId is { } id && people.TryGetValue(id, out var name) ? (id, name) : null;
 
         private List<MiEvent> WithInactiveNow()
         {

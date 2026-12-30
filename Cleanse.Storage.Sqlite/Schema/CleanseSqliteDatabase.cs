@@ -59,6 +59,7 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
         await UpgradeRule04SettingsAsync(connection, cancellationToken);
         await UpgradeMiHoldingStatesAsync(connection, cancellationToken);
         await UpgradeCodedValuesAsync(connection, cancellationToken);
+        await UpgradeSpolImportRulesAsync(connection, cancellationToken);
     }
 
     private static async Task<bool> TableExistsAsync(
@@ -266,6 +267,46 @@ public sealed class CleanseSqliteDatabase : IAsyncDisposable
             CREATE UNIQUE INDEX IF NOT EXISTS ux_coded_values_list_category_name
                 ON coded_values (list, ifnull(category_id, ''), name_key);
             """, cancellationToken);
+    }
+
+    /// <summary>
+    /// Mirrors the SpolImportRules and ImportStatistics migrations: issues raised from SPOL, the
+    /// holding's SPOL lock and assisted digital flag, actions recorded from SPOL, the import's new
+    /// counts and its report, and where the dashboard's actions start. Every column is new and
+    /// empty or zero, so nothing is copied.
+    /// </summary>
+    private static async Task UpgradeSpolImportRulesAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
+
+        foreach (var (table, columns) in new[]
+        {
+            ("issues", new[] { ("spol_exclusive", "INTEGER NOT NULL DEFAULT 0") }),
+            ("holdings", [("spol_locked_at_utc", "TEXT NULL"), ("assisted_digital", "INTEGER NULL")]),
+            ("holding_actions", [("source", "TEXT NULL"), ("credited_user_id", "TEXT NULL"), ("credited_user_name", "TEXT NULL")]),
+            ("import_jobs",
+            [
+                ("issues_created", "INTEGER NOT NULL DEFAULT 0"),
+                ("closed_unmatched", "INTEGER NOT NULL DEFAULT 0"),
+                ("locked", "INTEGER NOT NULL DEFAULT 0"),
+                ("no_longer_found", "INTEGER NOT NULL DEFAULT 0"),
+                ("actions_recorded", "INTEGER NOT NULL DEFAULT 0"),
+                ("statistics", "TEXT NULL")
+            ]),
+            ("mi_refresh", [("activity_from_utc", "TEXT NULL")])
+        })
+        {
+            var existing = await ColumnsAsync(connection, transaction, table, cancellationToken);
+            foreach (var (name, definition) in columns)
+            {
+                if (!existing.Contains(name))
+                {
+                    await ExecuteAsync(connection, transaction, $"ALTER TABLE {table} ADD COLUMN {name} {definition}", cancellationToken);
+                }
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>

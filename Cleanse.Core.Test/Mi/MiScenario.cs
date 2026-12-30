@@ -1,8 +1,10 @@
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Commands.Holdings;
+using Cleanse.Core.Commands.Imports;
 using Cleanse.Core.Commands.Mi;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Domain.Imports;
 using Cleanse.Core.Domain.Mi;
 using Cleanse.Core.Queries.Mi;
 using Cleanse.Core.Test.Support;
@@ -82,6 +84,19 @@ internal sealed class MiScenario : IDisposable
         var change = issue.ApplyExternalState(new ExternalIssueState { WorkflowStatus = status }, now);
         await Harness.Issues.SaveAsync(issue, issue.Version - 1);
         await Harness.Audit.AppendAsync(AuditEntry.ForIssue(issue.Id, change, processedBy, now, Guid.NewGuid().ToString()));
+    }
+
+    /// <summary>A whole SPOL import of these items, through the import itself.</summary>
+    public async Task ImportAsync(params ExternalIssueRow[] items)
+    {
+        var now = Clock.GetUtcNow();
+        Assert.True(await Harness.Imports.TryCreateAsync(
+            ImportJob.Create(Guid.NewGuid(), TestData.Group, "SPOL export", Guid.NewGuid(), "service", items.Length, now)));
+        var job = (await Harness.Imports.LeaseNextPendingAsync(now))!;
+        await Harness.SendAsync(new ApplyImportBatchCommand(job.Id, items, Actor.Machine("spol", "SPOL")));
+        var applied = (await Harness.Imports.GetAsync(job.Id))!;
+        Assert.True(applied.Complete(now).IsSuccess);
+        await Harness.Imports.SaveAsync(applied);
     }
 
     /// <summary>A change saved without its audit entry, as a crash between the two writes would leave it.</summary>

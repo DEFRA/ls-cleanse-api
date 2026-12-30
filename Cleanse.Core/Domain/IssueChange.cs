@@ -26,6 +26,12 @@ public sealed record ExternalIssueState
     public IssuePriority? Priority { get; init; }
 
     public DateTimeOffset? ReceivedAtUtc { get; init; }
+
+    /// <summary>
+    /// What the source says about the anomaly, such as its email addresses. Only an issue the
+    /// source itself raised takes it; the rules own every other issue's context.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Context { get; init; }
 }
 
 /// <summary>What a rule emits when it fires. The group is inherited from the run.</summary>
@@ -78,7 +84,8 @@ public sealed record IssueSnapshot(
     string? AssignedUserFullName = null,
     DateTimeOffset? AssignmentDetachedAtUtc = null,
     Guid? OutcomeReasonId = null,
-    string? OutcomeReasonName = null);
+    string? OutcomeReasonName = null,
+    bool SpolExclusive = false);
 
 /// <summary>A reason from the admin-maintained list for an outcome, as an issue records it.</summary>
 public sealed record OutcomeReason(Guid Id, string Name);

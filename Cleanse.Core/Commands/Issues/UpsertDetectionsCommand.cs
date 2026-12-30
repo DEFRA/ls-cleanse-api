@@ -8,7 +8,7 @@ namespace Cleanse.Core.Commands.Issues;
 /// The rules engine's write path. Call it as many times as you like within a run; it is
 /// idempotent, so a rule that re-emits the same detection produces no second issue and no
 /// second audit entry. The group is taken from the run, so a rule cannot write into another
-/// group's issues.
+/// group's issues. An issue raised from SPOL is left exactly as it is.
 /// </summary>
 public sealed record UpsertDetectionsCommand(
     string RunId,
@@ -119,6 +119,14 @@ internal sealed class UpsertDetectionsCommandHandler(
             if (!string.Equals(issue.GroupId, run.GroupId, StringComparison.Ordinal))
             {
                 return DomainErrors.IssueGroupMismatch(issue.Id.Value, run.GroupId, issue.GroupId);
+            }
+
+            // An issue raised from SPOL stays as SPOL left it until someone closes it: the rules
+            // finding the same anomaly changes nothing, and the sweep never reaches it.
+            if (issue.SpolExclusive)
+            {
+                unchanged++;
+                continue;
             }
 
             var change = issue.RecordDetection(run.RunId, detection.Context, now);

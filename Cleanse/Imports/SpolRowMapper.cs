@@ -1,5 +1,7 @@
+using System.Globalization;
 using Cleanse.Core.Contracts;
 using Cleanse.Core.Domain;
+using Cleanse.Rules.Domain;
 
 namespace Cleanse.Api.Imports;
 
@@ -46,12 +48,16 @@ public static class SpolRowMapper
     /// <summary>
     /// Collapses rows sharing a key, then projects to the external state Core applies. Rows
     /// without a usable key are returned separately so they can be reported rather than dropped.
+    /// The contact dates of every row sharing a key are kept, because they are the holding's.
+    /// <paramref name="rules"/> describes a rule by its number, so an issue raised from SPOL is
+    /// described as the rules would describe it.
     /// </summary>
-    public static SpolBatch Project(IEnumerable<SpolRow> rows)
+    public static SpolBatch Project(IEnumerable<SpolRow> rows, Func<string, RuleDescriptor?>? rules = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
         var byKey = new Dictionary<string, SpolRow>(StringComparer.Ordinal);
+        var contacts = new Dictionary<string, List<ExternalContactEvent>>(StringComparer.Ordinal);
         var invalid = new List<SpolRow>();
         var collapsed = 0;
 
@@ -64,6 +70,13 @@ public static class SpolRowMapper
             }
 
             var key = row.ToIssueId().Value;
+            if (!contacts.TryGetValue(key, out var dated))
+            {
+                contacts[key] = dated = [];
+            }
+
+            dated.AddRange(row.Contacts.Where(contact => !dated.Contains(contact)));
+
             if (!byKey.TryGetValue(key, out var existing))
             {
                 byKey[key] = row;
@@ -96,7 +109,10 @@ public static class SpolRowMapper
             {
                 RowNumber = row.RowNumber,
                 IssueId = row.ToIssueId(),
+                Cph = row.Cph!.Trim(),
+                RuleId = row.RuleNo!.Trim(),
                 WorkflowStatus = MapStatus(row.Status),
+                SourceStatus = row.Status?.Trim(),
                 ExternalNotes = row.Notes,
                 // Assignment belongs to the holding, so only one row per CPH carries it.
                 HasAssignee = row.HasAssignee && carriers.Contains(row.RowNumber),
@@ -104,7 +120,9 @@ public static class SpolRowMapper
                 AssignedEmail = row.AssignedEmail,
                 Priority = MapPriority(row.Priority),
                 ReceivedAtUtc = row.DateReceived,
-                Contacts = row.Contacts
+                AssistedDigital = row.AssistedDigital,
+                Context = ContextOf(row, rules),
+                Contacts = contacts[row.ToIssueId().Value]
             })
             .ToList();
 
@@ -115,6 +133,68 @@ public static class SpolRowMapper
             FindSuspectDates(byKey.Values),
             [.. conflicts.OrderBy(c => c.Row.RowNumber)],
             [.. byKey.Values.Where(row => row.Assignees.Count > 1).OrderBy(row => row.RowNumber)]);
+    }
+
+    /// <summary>
+    /// The rows in batches of about <paramref name="size"/>, never splitting a holding's rows
+    /// between batches, because a holding's assignee, flag and actions come from all of them.
+    /// </summary>
+    public static IEnumerable<ExternalIssueRow[]> ByHolding(IEnumerable<ExternalIssueRow> rows, int size)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
+
+        var batch = new List<ExternalIssueRow>(size);
+        foreach (var holding in rows.GroupBy(row => row.Cph ?? string.Empty, StringComparer.Ordinal))
+        {
+            var items = holding.ToList();
+            if (batch.Count > 0 && batch.Count + items.Count > size)
+            {
+                yield return [.. batch];
+                batch.Clear();
+            }
+
+            batch.AddRange(items);
+        }
+
+        if (batch.Count > 0)
+        {
+            yield return [.. batch];
+        }
+    }
+
+    /// <summary>
+    /// The context an issue raised from the item takes: its CPH and rule as the rules write them,
+    /// the SharePoint item ID and SPOL's details. Null when its CPH is not a CPH, as an issue's
+    /// holding must be one.
+    /// </summary>
+    private static Dictionary<string, string>? ContextOf(SpolRow row, Func<string, RuleDescriptor?>? rules)
+    {
+        if (!Cph.TryParse(row.Cph, out var cph))
+        {
+            return null;
+        }
+
+        var number = row.RuleNo!.Trim();
+        var rule = rules?.Invoke(number);
+        var context = new Dictionary<string, string>(row.Details, StringComparer.Ordinal)
+        {
+            [HoldingKey.CphContextKey] = cph.Value,
+            ["ruleNumber"] = rule?.RuleNumber ?? number,
+            ["spolItemId"] = row.RowNumber.ToString(CultureInfo.InvariantCulture)
+        };
+
+        if ((rule?.ErrorCode ?? row.ErrorCode) is { } code)
+        {
+            context["errorCode"] = code;
+        }
+
+        if ((rule?.ErrorDescription ?? row.ErrorDescription ?? row.RuleName) is { } description)
+        {
+            context["errorDescription"] = description;
+        }
+
+        return context;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Cleanse.Core.Abstractions;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Domain.Imports;
 using Cleanse.Storage.Sqlite.Schema;
 using Cleanse.Storage.Sqlite.Stores;
 using Microsoft.Data.Sqlite;
@@ -32,6 +33,11 @@ public sealed class SqliteUserPersistenceTests
                 // As the release before holdings: no outcome reasons or audit subjects, and Ignored allowed.
                 schema = Regex.Replace(schema, @"^\s*(outcome_reason(_id)?|subject)\s.*\r?\n", "", RegexOptions.Multiline);
                 schema = schema.Replace("'resolved', 'nonactionable'", "'resolved', 'ignored', 'nonactionable'", StringComparison.Ordinal);
+                // And before SPOL items could raise issues, or import jobs count what that does.
+                schema = Regex.Replace(schema, @",\s*-- 1 for an issue raised from the SPOL dataset[^\n]*\n\s*spol_exclusive[^\n]*", "");
+                schema = Regex.Replace(schema, @",\s*issues_created\s+INTEGER NOT NULL DEFAULT 0,\s*closed_unmatched[\s\S]*?actions_recorded\s+INTEGER NOT NULL DEFAULT 0,\s*statistics\s+TEXT\s+NULL", "");
+                Assert.DoesNotContain("spol_exclusive", schema, StringComparison.Ordinal);
+                Assert.DoesNotContain("actions_recorded", schema, StringComparison.Ordinal);
                 // The users table as the first release of the directory created it.
                 schema += """
                     CREATE TABLE users (
@@ -78,6 +84,14 @@ public sealed class SqliteUserPersistenceTests
                 Assert.Equal("legacy-name", legacy!.AssignedTo);
                 Assert.Null(legacy.AssignedUserId);
                 Assert.Null(legacy.AssignmentDetachedAtUtc);
+                Assert.False(legacy.SpolExclusive);
+
+                var jobs = new SqliteImportJobStore(database);
+                var upload = ImportJob.FromSnapshot(new ImportJobSnapshot(Guid.NewGuid(), "group", "extract.csv", "imports/extract.csv",
+                    ImportJobStatus.Pending, ImportJobCounters.Empty with { TotalRows = 1 }, "alice", DateTimeOffset.UnixEpoch,
+                    null, null, null, null, 1));
+                Assert.True(await jobs.TryCreateAsync(upload));
+                Assert.Equal(upload.ToSnapshot(), (await jobs.GetAsync(upload.Id))!.ToSnapshot());
 
                 // Ignored merged into Can't resolve, and the holding took the open issue's assignee.
                 Assert.Equal(WorkflowStatus.Nonactionable, (await issues.GetAsync(IssueId.From("rule:ignored")))!.WorkflowStatus);

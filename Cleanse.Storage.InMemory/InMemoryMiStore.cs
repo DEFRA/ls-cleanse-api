@@ -60,7 +60,9 @@ public sealed class InMemoryMiStore(
         [
             .. actions.Select(x => new MiHistoryActivity(
                 MiUnit.Action, x.Action.Cph, x.Action.CreatedAtUtc, x.Order, x.Action.CreatedBy,
-                x.Action.ActionTypeId, x.Action.ActionTypeName)),
+                x.Action.ActionTypeId, x.Action.ActionTypeName,
+                x.Action.Source == HoldingAction.SpolSource ? MiSource.Spol : MiSource.Cleanse,
+                x.Action.CreditedUserId)),
             .. notes.Select(x => new MiHistoryActivity(
                 MiUnit.Note, x.Note.Cph, x.Note.CreatedAtUtc, x.Order, x.Note.CreatedBy))
         ];
@@ -78,7 +80,8 @@ public sealed class InMemoryMiStore(
                 row.OutcomeReasonName,
                 row.CreatedAtUtc,
                 row.DeactivatedAtUtc,
-                row.UpdatedAtUtc))],
+                row.UpdatedAtUtc,
+                row.SpolExclusive))],
             facts,
             [.. holdings.Snapshot(groupId).Select(h => new MiHistoryHolding(
                 h.Cph, h.AssignedUserId, h.AssignedTo, h.AssignedUserFullName, h.UpdatedAtUtc))],

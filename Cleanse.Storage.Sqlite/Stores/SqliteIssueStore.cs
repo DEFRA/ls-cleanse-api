@@ -11,14 +11,15 @@ internal sealed class SqliteIssueStore(CleanseSqliteDatabase database, CleanseSq
         "id, group_id, rule_id, run_id, status, workflow_status, assigned_to, notes, " +
         "external_notes, priority, external_received_at_utc, suppression_expires_at_utc, " +
         "context, created_at_utc, updated_at_utc, activated_at_utc, deactivated_at_utc, version, " +
-        "assigned_user_id, assigned_user_full_name, assignment_detached_at_utc, outcome_reason_id, outcome_reason";
+        "assigned_user_id, assigned_user_full_name, assignment_detached_at_utc, outcome_reason_id, outcome_reason, " +
+        "spol_exclusive";
 
     private const string Values = """
         ($id, $group_id, $rule_id, $run_id, $status, $workflow_status, $assigned_to, $notes,
          $external_notes, $priority, $external_received_at_utc, $suppression_expires_at_utc,
          $context, $created_at_utc, $updated_at_utc, $activated_at_utc,
          $deactivated_at_utc, $version, $assigned_user_id, $assigned_user_full_name,
-         $assignment_detached_at_utc, $outcome_reason_id, $outcome_reason)
+         $assignment_detached_at_utc, $outcome_reason_id, $outcome_reason, $spol_exclusive)
         """;
 
     /// <summary>The CPH an issue belongs to, as the holding filters and lookups spell it.</summary>
@@ -45,7 +46,8 @@ internal sealed class SqliteIssueStore(CleanseSqliteDatabase database, CleanseSq
             deactivated_at_utc = excluded.deactivated_at_utc,
             version = excluded.version,
             outcome_reason_id = excluded.outcome_reason_id,
-            outcome_reason = excluded.outcome_reason
+            outcome_reason = excluded.outcome_reason,
+            spol_exclusive = excluded.spol_exclusive
         """;
 
     public async Task<Issue?> GetAsync(IssueId id, CancellationToken cancellationToken = default)
@@ -223,11 +225,14 @@ internal sealed class SqliteIssueStore(CleanseSqliteDatabase database, CleanseSq
             await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.Transaction = transaction;
+
+            // A rules write never replaces an issue raised from SPOL.
             command.CommandText = $"""
                 INSERT INTO issues ({Columns})
                 VALUES {Values}
                 ON CONFLICT (id) DO UPDATE SET
                 {UpsertAssignments}
+                WHERE excluded.spol_exclusive = 1 OR issues.spol_exclusive = 0
                 """;
 
             foreach (var issue in chunk)
@@ -263,6 +268,7 @@ internal sealed class SqliteIssueStore(CleanseSqliteDatabase database, CleanseSq
             WHERE group_id = $group_id
               AND status = $active
               AND run_id <> $run_id
+              AND spol_exclusive = 0
             """;
 
         command.Bind("$inactive", StatusNames.Inactive);
@@ -490,5 +496,6 @@ internal sealed class SqliteIssueStore(CleanseSqliteDatabase database, CleanseSq
         command.Bind("$version", snapshot.Version);
         command.Bind("$outcome_reason_id", snapshot.OutcomeReasonId?.ToString());
         command.Bind("$outcome_reason", snapshot.OutcomeReasonName);
+        command.Bind("$spol_exclusive", snapshot.SpolExclusive ? 1 : 0);
     }
 }

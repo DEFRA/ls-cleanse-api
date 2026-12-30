@@ -9,7 +9,8 @@ namespace Cleanse.Core.Commands.Holdings;
 
 /// <summary>
 /// Assigns a holding to a known user who can be assigned holdings, or with a null user unassigns
-/// it. Its current assignee is accepted even if they no longer can be, so saving the form unchanged works.
+/// it. Its current assignee is accepted even if they no longer can be, so saving the form unchanged
+/// works. A change locks the holding against SPOL imports.
 /// </summary>
 public sealed record AssignHoldingCommand(
     HoldingKey Holding,
@@ -76,12 +77,69 @@ internal sealed class AssignHoldingCommandHandler(
     }
 }
 
-/// <summary>Adds a note to a holding. Notes are only ever added, never edited or replaced.</summary>
+/// <summary>
+/// Says whether a holding's keeper is assisted digital. A change locks the holding against SPOL
+/// imports, so SPOL's flag no longer replaces it.
+/// </summary>
+public sealed record SetHoldingAssistedDigitalCommand(
+    HoldingKey Holding,
+    bool AssistedDigital,
+    Actor Actor,
+    int? ExpectedVersion = null) : ICommand<HoldingDto>;
+
+internal sealed class SetHoldingAssistedDigitalCommandHandler(
+    IIssueStore issues,
+    IHoldingStore holdings,
+    IAuditStore audit,
+    TimeProvider clock) : ICommandHandler<SetHoldingAssistedDigitalCommand, HoldingDto>
+{
+    public async Task<Result<HoldingDto>> HandleAsync(
+        SetHoldingAssistedDigitalCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(command.Actor);
+
+        var key = command.Holding;
+        if ((await issues.GetForHoldingsAsync(key.GroupId, [key.Cph], cancellationToken)).Count == 0)
+        {
+            return DomainErrors.HoldingNotFound(key.GroupId, key.Cph);
+        }
+
+        var now = clock.GetUtcNow();
+        var holding = await holdings.GetAsync(key, cancellationToken) ?? Holding.New(key, now);
+        var loaded = holding.Version;
+        if (command.ExpectedVersion is { } expected && expected != loaded)
+        {
+            return DomainErrors.HoldingConcurrencyConflict(key.Cph, expected, loaded);
+        }
+
+        var change = holding.SetAssistedDigital(command.AssistedDigital, now);
+        if (!change.IsMaterial)
+        {
+            return holding.ToDto();
+        }
+
+        if (!await holdings.SaveAsync(holding, loaded, cancellationToken))
+        {
+            return DomainErrors.HoldingConcurrencyConflict(key.Cph, loaded, loaded + 1);
+        }
+
+        await audit.AppendAsync(AuditEntry.ForHolding(key, change, command.Actor, now), cancellationToken);
+        return holding.ToDto();
+    }
+}
+
+/// <summary>
+/// Adds a note to a holding. Notes are only ever added, never edited or replaced. Adding one
+/// locks the holding against SPOL imports.
+/// </summary>
 public sealed record AddHoldingNoteCommand(HoldingKey Holding, string Text, Actor Actor) : ICommand<HoldingNoteDto>;
 
 internal sealed class AddHoldingNoteCommandHandler(
     IIssueStore issues,
     IHoldingActivityStore activity,
+    SpolLock spolLock,
     TimeProvider clock) : ICommandHandler<AddHoldingNoteCommand, HoldingNoteDto>
 {
     public async Task<Result<HoldingNoteDto>> HandleAsync(
@@ -104,13 +162,14 @@ internal sealed class AddHoldingNoteCommandHandler(
         }
 
         await activity.AddNoteAsync(note.Value, cancellationToken);
+        await spolLock.LockAsync(key, note.Value.CreatedAtUtc, cancellationToken);
         return note.Value.ToDto();
     }
 }
 
 /// <summary>
 /// Records what a caseworker did about a holding: one action per type ticked, all sharing a
-/// batch, with an optional note. Never changes an issue.
+/// batch, with an optional note. Never changes an issue, but locks the holding against SPOL imports.
 /// </summary>
 public sealed record RecordHoldingActionsCommand(
     HoldingKey Holding,
@@ -122,6 +181,7 @@ internal sealed class RecordHoldingActionsCommandHandler(
     IIssueStore issues,
     ICodedValueStore codedValues,
     IHoldingActivityStore activity,
+    SpolLock spolLock,
     TimeProvider clock) : ICommandHandler<RecordHoldingActionsCommand, RecordedHoldingActionsDto>
 {
     public async Task<Result<RecordedHoldingActionsDto>> HandleAsync(
@@ -188,6 +248,7 @@ internal sealed class RecordHoldingActionsCommandHandler(
 
         var actions = chosen.Select(choice => HoldingAction.Create(batch, key, choice.Type, command.Actor, now)).ToList();
         await activity.AddActionsAsync(actions, note, cancellationToken);
+        await spolLock.LockAsync(key, now, cancellationToken);
 
         return new RecordedHoldingActionsDto(batch, names, note?.ToDto());
     }
@@ -199,7 +260,8 @@ public sealed record IssueVersion(IssueId Id, int ExpectedVersion);
 /// <summary>
 /// Gives several of a holding's issues the same new status in one step: all of them or none.
 /// Suppressed takes an end date; an outcome takes a reason from its list, which Can't resolve
-/// requires. Nothing changes if any issue cannot move, or has changed since it was shown.
+/// requires. Nothing changes if any issue cannot move, or has changed since it was shown. A
+/// change, or a note, locks the holding against SPOL imports.
 /// </summary>
 public sealed record UpdateHoldingIssuesCommand(
     HoldingKey Holding,
@@ -216,6 +278,7 @@ internal sealed class UpdateHoldingIssuesCommandHandler(
     IHoldingActivityStore activity,
     IAuditStore audit,
     IssueReadModel readModel,
+    SpolLock spolLock,
     TimeProvider clock) : ICommandHandler<UpdateHoldingIssuesCommand, HoldingIssuesUpdatedDto>
 {
     public async Task<Result<HoldingIssuesUpdatedDto>> HandleAsync(
@@ -325,6 +388,11 @@ internal sealed class UpdateHoldingIssuesCommandHandler(
         if (note is not null)
         {
             await activity.AddNoteAsync(note, cancellationToken);
+        }
+
+        if (changed.Count > 0 || note is not null)
+        {
+            await spolLock.LockAsync(key, now, cancellationToken);
         }
 
         return new HoldingIssuesUpdatedDto(

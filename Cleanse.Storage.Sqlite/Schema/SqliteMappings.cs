@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Cleanse.Core.Domain;
+using Cleanse.Core.Domain.Imports;
 using Microsoft.Data.Sqlite;
 
 namespace Cleanse.Storage.Sqlite.Schema;
@@ -46,6 +47,12 @@ internal static class SqliteMappings
             ? []
             : JsonSerializer.Deserialize<List<AuditChange>>(json, Json) ?? [];
 
+    public static string? SerialiseStatistics(ImportStatistics? statistics) =>
+        statistics is null ? null : JsonSerializer.Serialize(statistics, Json);
+
+    public static ImportStatistics? DeserialiseStatistics(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<ImportStatistics>(json, Json);
+
     public static Actor RebuildActor(string id, string displayName, string kind) =>
         Enum.Parse<ActorKind>(kind, ignoreCase: true) == ActorKind.System
             ? id == Actor.SystemId ? Actor.System : Actor.Machine(id, displayName)
@@ -74,7 +81,8 @@ internal static class SqliteMappings
         reader.IsDBNull(19) ? null : reader.GetString(19),
         reader.IsDBNull(20) ? null : ToTimestamp(reader.GetString(20)),
         reader.IsDBNull(21) ? null : Guid.Parse(reader.GetString(21)),
-        reader.IsDBNull(22) ? null : reader.GetString(22));
+        reader.IsDBNull(22) ? null : reader.GetString(22),
+        reader.GetInt64(23) != 0);
 
     public static IssuePriority ParsePriority(string value) =>
         StatusNames.TryParsePriority(value, out var priority)

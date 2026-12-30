@@ -7,8 +7,9 @@ namespace Cleanse.Core.Commands.Runs;
 
 /// <summary>
 /// Closes a run and sweeps the group: every active issue the run did not re-detect becomes
-/// inactive. Only call this once every rule in the group has reported, because the sweep is
-/// group-wide and cannot tell a fixed anomaly from a rule that never ran.
+/// inactive, except those raised from SPOL, which no run touches. Only call this once every
+/// rule in the group has reported, because the sweep is group-wide and cannot tell a fixed
+/// anomaly from a rule that never ran.
 /// </summary>
 public sealed record CompleteRunCommand(string RunId, Actor Actor) : ICommand<RuleRunDto>;
 

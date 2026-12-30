@@ -91,6 +91,17 @@ internal static class SqliteIssueFilter
             predicates.Add(unassigned ? $"NOT {assigned}" : assigned);
         }
 
+        if (filter.AssistedDigital is { } assistedDigital)
+        {
+            var marked = HoldingExists("h.assisted_digital = 1");
+            predicates.Add(assistedDigital ? marked : $"NOT {marked}");
+        }
+
+        if (filter.SpolExclusive is { } spolExclusive)
+        {
+            predicates.Add(spolExclusive ? "spol_exclusive = 1" : "spol_exclusive = 0");
+        }
+
         if (filter.CreatedAfterUtc is { } createdAfter)
         {
             Add("created_at_utc >= $f_created_after", "$f_created_after", createdAfter.ToText());
@@ -113,11 +124,15 @@ internal static class SqliteIssueFilter
 
         if (filter.MinimumAge is { } minimumAge)
         {
-            Add("created_at_utc <= $f_raised_by", "$f_raised_by", minimumAge.RaisedByUtc.ToText());
-            Add(
-                "(deactivated_at_utc IS NULL OR julianday(deactivated_at_utc) - julianday(created_at_utc) >= $f_minimum_age_days)",
-                "$f_minimum_age_days",
-                minimumAge.Age.TotalDays);
+            // An issue raised from SPOL is always old enough: SPOL had it first.
+            predicates.Add("""
+                (spol_exclusive = 1 OR (
+                    created_at_utc <= $f_raised_by
+                    AND (deactivated_at_utc IS NULL OR julianday(deactivated_at_utc) - julianday(created_at_utc) >= $f_minimum_age_days)
+                ))
+                """);
+            parameters.Add(("$f_raised_by", minimumAge.RaisedByUtc.ToText()));
+            parameters.Add(("$f_minimum_age_days", minimumAge.Age.TotalDays));
         }
 
         if (filter.ContextMatches is { Count: > 0 } context)

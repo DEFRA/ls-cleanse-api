@@ -31,7 +31,8 @@ public sealed class Issue
         string? assignedUserFullName = null,
         DateTimeOffset? assignmentDetachedAtUtc = null,
         Guid? outcomeReasonId = null,
-        string? outcomeReasonName = null)
+        string? outcomeReasonName = null,
+        bool spolExclusive = false)
     {
         Id = id;
         GroupId = groupId;
@@ -56,7 +57,11 @@ public sealed class Issue
         ActivatedAtUtc = activatedAtUtc;
         DeactivatedAtUtc = deactivatedAtUtc;
         Version = version;
+        SpolExclusive = spolExclusive;
     }
+
+    /// <summary>The run id an issue raised from SPOL carries, since no run raised it.</summary>
+    public const string SpolRunId = "spol";
 
     public IssueId Id { get; }
 
@@ -130,6 +135,13 @@ public sealed class Issue
     /// in-flight human edit.</summary>
     public int Version { get; private set; }
 
+    /// <summary>
+    /// Raised from the SPOL dataset: an item open in SPOL that matched no issue the rules had
+    /// raised. The rules never update or close one, so it stays open until someone gives it an
+    /// outcome, and SPOL imports keep its details current until someone changes its holding.
+    /// </summary>
+    public bool SpolExclusive { get; }
+
     public bool IsSuppressionExpired(DateTimeOffset at) =>
         WorkflowStatus == WorkflowStatus.Suppressed &&
         SuppressionExpiresAtUtc is { } expiry &&
@@ -162,6 +174,42 @@ public sealed class Issue
             version: 1);
     }
 
+    /// <summary>
+    /// An issue for an item open in SPOL that no rule has raised. Its id is the one the rules give
+    /// the same rule and CPH, and it starts To do with SPOL's notes, priority, date received and details.
+    /// </summary>
+    public static Issue FromSpol(IssueId id, string groupId, string ruleId, ExternalIssueState state, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(ruleId);
+        ArgumentNullException.ThrowIfNull(state);
+        if (!id.HasValue)
+        {
+            throw new ArgumentException("An issue from SPOL must carry an issue id.", nameof(id));
+        }
+
+        return new Issue(
+            id,
+            groupId.Trim(),
+            ruleId.Trim(),
+            SpolRunId,
+            IssueStatus.Active,
+            WorkflowStatus.Todo,
+            assignedTo: null,
+            notes: null,
+            externalNotes: string.IsNullOrWhiteSpace(state.ExternalNotes) ? null : state.ExternalNotes.Trim(),
+            priority: state.Priority,
+            externalReceivedAtUtc: state.ReceivedAtUtc,
+            suppressionExpiresAtUtc: null,
+            IssueContext.From(state.Context),
+            now,
+            now,
+            activatedAtUtc: now,
+            deactivatedAtUtc: null,
+            version: 1,
+            spolExclusive: true);
+    }
+
     public static Issue FromSnapshot(IssueSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -188,7 +236,8 @@ public sealed class Issue
             snapshot.AssignedUserFullName,
             snapshot.AssignmentDetachedAtUtc,
             snapshot.OutcomeReasonId,
-            snapshot.OutcomeReasonName);
+            snapshot.OutcomeReasonName,
+            snapshot.SpolExclusive);
     }
 
     public IssueSnapshot ToSnapshot() => new(
@@ -214,7 +263,8 @@ public sealed class Issue
         AssignedUserFullName,
         AssignmentDetachedAtUtc,
         OutcomeReasonId,
-        OutcomeReasonName);
+        OutcomeReasonName,
+        SpolExclusive);
 
     /// <summary>
     /// Re-detection by a later run. Touches only the run id, the active flag and the context;
@@ -352,7 +402,8 @@ public sealed class Issue
     /// Mirrors state from an external system of record. Deliberately bypasses
     /// <see cref="WorkflowTransitions"/>: that matrix governs what a caseworker may do inside
     /// Cleanse, and must not reject a faithful copy of what the source system already says.
-    /// Machine-owned fields are untouched, so a sync cannot disturb what the rules engine found.
+    /// Machine-owned fields are untouched, so a sync cannot disturb what the rules engine found;
+    /// only an issue SPOL raised takes its context from SPOL.
     /// </summary>
     public IssueChange ApplyExternalState(ExternalIssueState state, DateTimeOffset now)
     {
@@ -398,6 +449,17 @@ public sealed class Issue
                 Format(ExternalReceivedAtUtc),
                 Format(state.ReceivedAtUtc)));
             ExternalReceivedAtUtc = state.ReceivedAtUtc;
+        }
+
+        if (SpolExclusive && state.Context is { } details)
+        {
+            var context = IssueContext.From(details);
+            var contextChanges = context.DiffFrom(Context);
+            if (contextChanges.Count > 0)
+            {
+                Context = context;
+                changes.AddRange(contextChanges);
+            }
         }
 
         return Apply(AuditEventKind.IssueExternalStateApplied, changes, now);

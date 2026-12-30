@@ -27,7 +27,8 @@ public enum AuditEventKind
     CodedValueDeactivated,
     SettingChanged,
     UserAssignableChanged,
-    CodedValueRecategorised
+    CodedValueRecategorised,
+    HoldingAssistedDigitalChanged
 }
 
 /// <summary>A single field-level change: what it was, what it became.</summary>

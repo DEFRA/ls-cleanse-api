@@ -136,6 +136,47 @@ public sealed class InMemoryHoldingActivityStore : IHoldingActivityStore
         return Task.CompletedTask;
     }
 
+    public Task<SpolActionsSaved> SaveSpolActionsAsync(
+        string groupId,
+        IReadOnlyCollection<HoldingAction> actions,
+        IReadOnlyCollection<string> replacing,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(groupId);
+        ArgumentNullException.ThrowIfNull(actions);
+        ArgumentNullException.ThrowIfNull(replacing);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var kept = actions.Select(action => action.Id).ToHashSet();
+        var holdings = replacing.ToHashSet(StringComparer.Ordinal);
+        var added = 0;
+
+        lock (_gate)
+        {
+            var removed = _actions.RemoveAll(stored =>
+                stored.Source == HoldingAction.SpolSource &&
+                string.Equals(stored.GroupId, groupId, StringComparison.Ordinal) &&
+                holdings.Contains(stored.Cph) &&
+                !kept.Contains(stored.Id));
+
+            foreach (var action in actions.Select(action => action.ToSnapshot()))
+            {
+                var index = _actions.FindIndex(stored => stored.Id == action.Id);
+                if (index < 0)
+                {
+                    _actions.Add(action);
+                    added++;
+                }
+                else if (_actions[index].Source == HoldingAction.SpolSource)
+                {
+                    _actions[index] = action;
+                }
+            }
+
+            return Task.FromResult(new SpolActionsSaved(added, removed));
+        }
+    }
+
     public Task<IReadOnlyList<HoldingNote>> GetNotesAsync(
         HoldingKey holding,
         int limit,

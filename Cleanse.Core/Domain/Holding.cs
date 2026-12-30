@@ -42,13 +42,15 @@ public sealed record HoldingSnapshot(
     DateTimeOffset? AssignmentDetachedAtUtc,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc,
-    int Version);
+    int Version,
+    DateTimeOffset? SpolLockedAtUtc = null,
+    bool? AssistedDigital = null);
 
 /// <summary>
-/// What people own about a holding: who it is assigned to. Its status is not here, because it is
-/// worked out from its issues every time it is read, and its notes and actions are append-only
-/// records of their own. A holding is only stored once something has been recorded against it;
-/// until then <see cref="Version"/> is 0.
+/// What people own about a holding: who it is assigned to, and whether its keeper is assisted
+/// digital. Its status is not here, because it is worked out from its issues every time it is
+/// read, and its notes and actions are append-only records of their own. A holding is only
+/// stored once something has been recorded against it; until then <see cref="Version"/> is 0.
 /// </summary>
 public sealed class Holding
 {
@@ -60,7 +62,9 @@ public sealed class Holding
         DateTimeOffset? assignmentDetachedAtUtc,
         DateTimeOffset createdAtUtc,
         DateTimeOffset updatedAtUtc,
-        int version)
+        int version,
+        DateTimeOffset? spolLockedAtUtc,
+        bool? assistedDigital)
     {
         Key = key;
         AssignedTo = assignedTo;
@@ -70,6 +74,8 @@ public sealed class Holding
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = updatedAtUtc;
         Version = version;
+        SpolLockedAtUtc = spolLockedAtUtc;
+        AssistedDigital = assistedDigital;
     }
 
     public HoldingKey Key { get; }
@@ -94,10 +100,21 @@ public sealed class Holding
 
     public int Version { get; private set; }
 
+    /// <summary>
+    /// When someone first changed the holding, or one of its issues, in Cleanse. From then on a
+    /// SPOL import changes nothing about the holding or its issues. Never cleared.
+    /// </summary>
+    public DateTimeOffset? SpolLockedAtUtc { get; private set; }
+
+    /// <summary>Whether the keeper is assisted digital: null when nobody has said.</summary>
+    public bool? AssistedDigital { get; private set; }
+
     public bool IsAssigned => AssignedUserId is not null || !string.IsNullOrWhiteSpace(AssignedTo);
 
+    public bool IsLockedFromSpol => SpolLockedAtUtc is not null;
+
     public static Holding New(HoldingKey key, DateTimeOffset now) =>
-        new(key, null, null, null, null, now, now, version: 0);
+        new(key, null, null, null, null, now, now, version: 0, spolLockedAtUtc: null, assistedDigital: null);
 
     public static Holding FromSnapshot(HoldingSnapshot snapshot)
     {
@@ -110,7 +127,9 @@ public sealed class Holding
             snapshot.AssignmentDetachedAtUtc,
             snapshot.CreatedAtUtc,
             snapshot.UpdatedAtUtc,
-            snapshot.Version);
+            snapshot.Version,
+            snapshot.SpolLockedAtUtc,
+            snapshot.AssistedDigital);
     }
 
     public HoldingSnapshot ToSnapshot() => new(
@@ -122,19 +141,21 @@ public sealed class Holding
         AssignmentDetachedAtUtc,
         CreatedAtUtc,
         UpdatedAtUtc,
-        Version);
+        Version,
+        SpolLockedAtUtc,
+        AssistedDigital);
 
-    /// <summary>A change made in Cleanse, which detaches the assignment from SPOL imports.</summary>
+    /// <summary>A change made in Cleanse, which detaches the assignment from SPOL imports and locks the holding.</summary>
     public IssueChange AssignKnownUser(KnownUser? user, DateTimeOffset now) =>
         Assign(user?.FullName, user?.Id, user?.FullName, now, detach: true);
 
     /// <summary>
     /// A SPOL import's assignment: the known user if one was found, otherwise the text as given.
-    /// Ignored once someone has changed the assignment in Cleanse.
+    /// Ignored once someone has changed the assignment, or anything else about the holding, in Cleanse.
     /// </summary>
     public IssueChange SyncAssignment(KnownUser? user, string? assignee, DateTimeOffset now)
     {
-        if (AssignmentDetachedAtUtc is not null)
+        if (AssignmentDetachedAtUtc is not null || IsLockedFromSpol)
         {
             return IssueChange.None;
         }
@@ -143,6 +164,69 @@ public sealed class Holding
             ? Assign(assignee, null, null, now, detach: false)
             : Assign(user.FullName, user.Id, user.FullName, now, detach: false);
     }
+
+    /// <summary>
+    /// Locks the holding against SPOL imports because something about it, such as one of its
+    /// issues, was changed in Cleanse. False when it was already locked, and nothing changed.
+    /// </summary>
+    public bool LockFromSpol(DateTimeOffset now)
+    {
+        if (IsLockedFromSpol)
+        {
+            return false;
+        }
+
+        SpolLockedAtUtc = now;
+        UpdatedAtUtc = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>Someone in Cleanse saying whether the keeper is assisted digital, which locks the holding.</summary>
+    public IssueChange SetAssistedDigital(bool assistedDigital, DateTimeOffset now) =>
+        ChangeAssistedDigital(assistedDigital, now, fromCleanse: true);
+
+    /// <summary>
+    /// What SPOL says about the keeper. A null value says nothing and changes nothing, and once the
+    /// holding is locked SPOL is ignored.
+    /// </summary>
+    public IssueChange SyncAssistedDigital(bool? assistedDigital, DateTimeOffset now) =>
+        assistedDigital is not { } value || IsLockedFromSpol
+            ? IssueChange.None
+            : ChangeAssistedDigital(value, now, fromCleanse: false);
+
+    private IssueChange ChangeAssistedDigital(bool value, DateTimeOffset now, bool fromCleanse)
+    {
+        if (AssistedDigital == value)
+        {
+            return IssueChange.None;
+        }
+
+        var changes = new List<AuditChange>
+        {
+            new(nameof(AssistedDigital), Format(AssistedDigital), Format(value))
+        };
+        AssistedDigital = value;
+        if (fromCleanse)
+        {
+            Lock(now, changes);
+        }
+
+        UpdatedAtUtc = now;
+        Version++;
+        return new IssueChange(AuditEventKind.HoldingAssistedDigitalChanged, changes);
+    }
+
+    private void Lock(DateTimeOffset now, List<AuditChange> changes)
+    {
+        if (!IsLockedFromSpol)
+        {
+            changes.Add(new AuditChange(nameof(SpolLockedAtUtc), null, now.ToString("O")));
+            SpolLockedAtUtc = now;
+        }
+    }
+
+    private static string? Format(bool? value) => value?.ToString();
 
     private IssueChange Assign(string? assignee, Guid? userId, string? fullName, DateTimeOffset now, bool detach)
     {
@@ -167,6 +251,11 @@ public sealed class Holding
         {
             changes.Add(new AuditChange(nameof(AssignmentDetachedAtUtc), null, now.ToString("O")));
             AssignmentDetachedAtUtc = now;
+        }
+
+        if (detach && changes.Count > 0)
+        {
+            Lock(now, changes);
         }
 
         if (changes.Count == 0)

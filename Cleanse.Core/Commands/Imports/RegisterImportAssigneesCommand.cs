@@ -10,7 +10,7 @@ namespace Cleanse.Core.Commands.Imports;
 /// Adds each assignee whose email address nobody has as a user who has not signed in yet, named
 /// as the extract names them, so that holdings can be theirs before they first sign in. People
 /// Cleanse already knows keep their names, and an assignee with no email address is not added.
-/// The job counts the users added.
+/// The job counts the people named and the users added.
 /// </summary>
 public sealed record RegisterImportAssigneesCommand(
     Guid ImportJobId,
@@ -61,17 +61,16 @@ internal sealed class RegisterImportAssigneesCommandHandler(
         }
 
         var created = (await users.RegisterAsync(newcomers, cancellationToken)).Count(r => r.Created);
-        if (created > 0)
+        var progress = job.RecordProgress(
+            ImportJobCounters.Empty with { UsersCreated = created },
+            clock.GetUtcNow(),
+            new ImportStatistics { PeopleNamed = newcomers.Count });
+        if (progress.IsFailure)
         {
-            var progress = job.RecordProgress(ImportJobCounters.Empty with { UsersCreated = created }, clock.GetUtcNow());
-            if (progress.IsFailure)
-            {
-                return progress.ToFailure<int>();
-            }
-
-            await imports.SaveAsync(job, cancellationToken);
+            return progress.ToFailure<int>();
         }
 
+        await imports.SaveAsync(job, cancellationToken);
         return created;
     }
 

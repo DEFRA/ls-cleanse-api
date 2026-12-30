@@ -52,6 +52,9 @@ internal sealed class IssueRow
     public Guid? OutcomeReasonId { get; set; }
 
     public string? OutcomeReason { get; set; }
+
+    /// <summary>Raised from the SPOL dataset, so the rules never update or sweep it.</summary>
+    public bool SpolExclusive { get; set; }
 }
 
 /// <summary>A holding with something recorded against it. Keyed by group and CPH.</summary>
@@ -74,6 +77,11 @@ internal sealed class HoldingRow
     public DateTimeOffset UpdatedAtUtc { get; set; }
 
     public int Version { get; set; }
+
+    /// <summary>When it was first changed in Cleanse. SPOL imports leave it alone from then on.</summary>
+    public DateTimeOffset? SpolLockedAtUtc { get; set; }
+
+    public bool? AssistedDigital { get; set; }
 }
 
 internal sealed class HoldingNoteRow
@@ -123,6 +131,13 @@ internal sealed class HoldingActionRow
     public required string CreatedByDisplayName { get; set; }
 
     public required string CreatedByKind { get; set; }
+
+    /// <summary>'spol' for an action recorded from a SPOL contact date; null for one recorded in Cleanse.</summary>
+    public string? Source { get; set; }
+
+    public Guid? CreditedUserId { get; set; }
+
+    public string? CreditedUserName { get; set; }
 }
 
 internal sealed class CodedValueRow
@@ -280,6 +295,19 @@ internal sealed class ImportJobRow
 
     public int UsersCreated { get; set; }
 
+    public int IssuesCreated { get; set; }
+
+    public int ClosedUnmatched { get; set; }
+
+    public int Locked { get; set; }
+
+    public int NoLongerFound { get; set; }
+
+    public int ActionsRecorded { get; set; }
+
+    /// <summary>The import's report, as JSON. Null for an import from before it was kept.</summary>
+    public string? Statistics { get; set; }
+
     public required string Status { get; set; }
 
     public int TotalRows { get; set; }
@@ -387,6 +415,8 @@ internal sealed class MiRefreshRow
     public int Events { get; set; }
 
     public int Mismatches { get; set; }
+
+    public DateTimeOffset? ActivityFromUtc { get; set; }
 }
 
 internal sealed class MiIssueStateRow

@@ -3,6 +3,7 @@ using Cleanse.Core.Commands.Imports;
 using Cleanse.Core.Domain;
 using Cleanse.Core.Domain.Datasets;
 using Cleanse.Core.Domain.Imports;
+using Cleanse.Rules.Engine;
 
 namespace Cleanse.Api.Imports;
 
@@ -16,6 +17,9 @@ public sealed class ImportProcessorService(
     TimeProvider clock,
     ILogger<ImportProcessorService> logger) : BackgroundService
 {
+    /// <summary>Who an import's changes are recorded against.</summary>
+    private static readonly Actor Importer = Actor.Machine(SpolDatasetReader.Source, "SPOL");
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -115,12 +119,14 @@ public sealed class ImportProcessorService(
         // chunking. 30,000 rows is a few tens of megabytes; streaming would make the rule unstable.
         var rows = SpolDatasetReader.Read(await datasets.ReadItemsAsync(dataset.Id, cancellationToken), job.GroupId)
             .ToList();
-        var batch = SpolRowMapper.Project(rows);
+        var registry = provider.GetService<CleanseRuleRegistry>();
+        var batch = SpolRowMapper.Project(rows, number => registry?.ByNumber(number)?.Descriptor);
 
         await RecordUnkeyedRowsAsync(imports, job, batch, cancellationToken);
         await RecordSuspectDatesAsync(imports, job, batch, cancellationToken);
         await RecordAssigneeConflictsAsync(imports, job, batch, cancellationToken);
         await RecordSeveralAssigneesAsync(imports, job, batch, cancellationToken);
+        await RecordPreparationAsync(imports, job, batch, cancellationToken);
 
         // Everyone Assigned to names becomes a user before any row is applied, so each holding
         // can be given to its person. Saved after the counts above, which the job also carries.
@@ -132,12 +138,13 @@ public sealed class ImportProcessorService(
             throw new InvalidOperationException($"Adding the assignees as users failed: {registered.Error}");
         }
 
-        foreach (var chunk in batch.Rows.Chunk(options.BatchSize))
+        // A holding's items go in one batch, which works out its assignee, flag and actions from them all.
+        foreach (var chunk in SpolRowMapper.ByHolding(batch.Rows, options.BatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             var result = await dispatcher.SendAsync(
-                new ApplyImportBatchCommand(job.Id, chunk, Actor.Machine(SpolDatasetReader.Source)),
+                new ApplyImportBatchCommand(job.Id, chunk, Importer),
                 cancellationToken);
 
             if (result.IsFailure)
@@ -241,35 +248,49 @@ public sealed class ImportProcessorService(
         await imports.AddRejectionsAsync(rejections, cancellationToken);
     }
 
-    /// <summary>
-    /// Items with no CPH or rule number, plus the duplicates that lost the collapse. Counted up
-    /// front so the progress percentage can still reach 100.
-    /// </summary>
+    /// <summary>Items with no CPH or rule number, which cannot be matched to anything.</summary>
     private async Task RecordUnkeyedRowsAsync(
         IImportJobStore imports,
         ImportJob job,
         SpolBatch batch,
         CancellationToken cancellationToken)
     {
-        if (batch.Invalid.Count > 0)
-        {
-            var rejections = batch.Invalid
-                .Take(options.MaxRejectionsRecorded)
-                .Select(row => new ImportJobRejection(
-                    job.Id,
-                    row.RowNumber,
-                    null,
-                    ImportRejectionReasons.InvalidRow,
-                    $"Item has no usable key (CPH '{row.Cph ?? "<blank>"}', rule '{row.RuleNo ?? "<blank>"}')."))
-                .ToList();
-
-            await imports.AddRejectionsAsync(rejections, cancellationToken);
-        }
-
-        if (batch.Invalid.Count == 0 && batch.DuplicatesCollapsed == 0)
+        if (batch.Invalid.Count == 0)
         {
             return;
         }
+
+        var rejections = batch.Invalid
+            .Take(options.MaxRejectionsRecorded)
+            .Select(row => new ImportJobRejection(
+                job.Id,
+                row.RowNumber,
+                null,
+                ImportRejectionReasons.InvalidRow,
+                $"Item has no usable key (CPH '{row.Cph ?? "<blank>"}', rule '{row.RuleNo ?? "<blank>"}')."))
+            .ToList();
+
+        await imports.AddRejectionsAsync(rejections, cancellationToken);
+    }
+
+    /// <summary>
+    /// Counts the items with no usable key and the duplicates that lost the collapse up front, so
+    /// the progress percentage can still reach 100, and every warning above, however many the
+    /// report keeps.
+    /// </summary>
+    private async Task RecordPreparationAsync(
+        IImportJobStore imports,
+        ImportJob job,
+        SpolBatch batch,
+        CancellationToken cancellationToken)
+    {
+        ImportCount[] reports =
+        [
+            new(ImportRejectionReasons.InvalidRow, batch.Invalid.Count),
+            new(ImportRejectionReasons.SuspectDate, batch.SuspectDates.Count),
+            new(ImportRejectionReasons.AssigneeConflict, batch.AssigneeConflicts.Count),
+            new(ImportRejectionReasons.AssigneeSeveral, batch.SeveralAssignees.Count)
+        ];
 
         var progress = job.RecordProgress(
             ImportJobCounters.Empty with
@@ -278,7 +299,8 @@ public sealed class ImportProcessorService(
                 Invalid = batch.Invalid.Count,
                 DuplicatesCollapsed = batch.DuplicatesCollapsed
             },
-            clock.GetUtcNow());
+            clock.GetUtcNow(),
+            new ImportStatistics { Reports = [.. reports.Where(report => report.Count > 0)] });
 
         if (progress.IsSuccess)
         {

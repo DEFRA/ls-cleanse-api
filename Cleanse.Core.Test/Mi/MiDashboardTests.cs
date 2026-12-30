@@ -75,6 +75,49 @@ public class MiDashboardTests
     }
 
     [Fact]
+    public async Task SPOL_contact_dates_are_actions_by_whoever_SPOL_had_the_item_with_from_whenever_they_were()
+    {
+        using var s = new MiScenario();
+        var (alice, _) = await s.PersonAsync("Alice Smith");
+        await s.NightAsync(At(A));
+        s.Clock.Advance(TimeSpan.FromHours(8));
+
+        await s.ImportAsync(
+            new ExternalIssueRow
+            {
+                RowNumber = 1, IssueId = MiScenario.Id(A), Cph = A, RuleId = MiScenario.Rule2, WorkflowStatus = WorkflowStatus.Todo,
+                HasAssignee = true, AssignedEmail = alice.Email,
+                Contacts =
+                [
+                    new("1st Contact Date", HistoryActionType.PhoneCall, MiScenario.Start.AddDays(-40)),
+                    new("Letter/email sent", HistoryActionType.LetterSent, MiScenario.Start)
+                ]
+            },
+            new ExternalIssueRow
+            {
+                RowNumber = 2, IssueId = MiScenario.Id(B), Cph = B, RuleId = MiScenario.Rule2, WorkflowStatus = WorkflowStatus.Todo,
+                Context = new Dictionary<string, string> { ["cph"] = B }
+            });
+
+        var work = await s.WorkAsync();
+        Assert.Equal(1, work.Headline.Actions.Value);
+        Assert.Contains(work.ActionsByPerson, a => a.UserId == alice.Id && a.Count == 1);
+
+        // Worked in SPOL, so not a holding worked in Cleanse.
+        var aliceRow = Assert.Single(work.People, p => p.UserId == alice.Id);
+        Assert.Equal((1, 0), (aliceRow.Actions, aliceRow.HoldingsWorked));
+
+        // The history reaches back to the first contact date, before Cleanse ran at all.
+        var history = await s.WorkAsync(from: MiScenario.Day(-60));
+        Assert.Equal((MiScenario.Day(-40), 2), (history.Period.From, history.Headline.Actions.Value));
+
+        // The issue SPOL raised is SPOL's, not the rules'.
+        var backlog = await s.BacklogAsync();
+        var spol = Assert.Single(backlog.Waterfall.Steps, step => step.Reason == "spol");
+        Assert.Equal((1, 0), (spol.Up, spol.Down));
+    }
+
+    [Fact]
     public async Task Each_outcome_counts_and_a_reopening_is_counted_too()
     {
         using var s = new MiScenario();

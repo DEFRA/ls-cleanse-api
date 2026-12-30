@@ -35,13 +35,17 @@ public interface IIssueStore
         IReadOnlyCollection<string> cphs,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Last-write-wins bulk write used by the detection path.</summary>
+    /// <summary>
+    /// Last-write-wins bulk write used by the detection path. It never replaces an issue raised
+    /// from SPOL with one that was not, so a rules run cannot take one over.
+    /// </summary>
     Task SaveBatchAsync(IReadOnlyCollection<Issue> issues, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The end-of-run sweep: every active issue in the group that the current run did not touch
-    /// becomes inactive. Set based on purpose, returning only a count, so a large group does not
-    /// cost one round trip or one audit row per issue.
+    /// becomes inactive, except those raised from SPOL, which no run touches. Set based on
+    /// purpose, returning only a count, so a large group does not cost one round trip or one
+    /// audit row per issue.
     /// </summary>
     Task<int> DeactivateStaleAsync(
         string groupId,

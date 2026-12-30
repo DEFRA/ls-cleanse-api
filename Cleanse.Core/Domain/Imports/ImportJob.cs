@@ -11,6 +11,14 @@ public enum ImportJobStatus
     Abandoned
 }
 
+/// <summary>
+/// What a job has done so far. <see cref="Matched"/> items were applied to an issue, and
+/// <see cref="NoLongerFound"/> of them are open in SPOL though the rules no longer find the
+/// issue. <see cref="IssuesCreated"/> items, open in SPOL with no issue, became one.
+/// <see cref="ClosedUnmatched"/> items, closed in SPOL with no issue, were ignored.
+/// <see cref="Locked"/> items were not applied because their holding was changed in Cleanse.
+/// <see cref="Unmatched"/> items matched no issue and could not become one.
+/// </summary>
 public sealed record ImportJobCounters(
     int TotalRows,
     int ProcessedRows,
@@ -18,7 +26,12 @@ public sealed record ImportJobCounters(
     int Unmatched,
     int DuplicatesCollapsed,
     int Invalid,
-    int UsersCreated = 0)
+    int UsersCreated = 0,
+    int IssuesCreated = 0,
+    int ClosedUnmatched = 0,
+    int Locked = 0,
+    int NoLongerFound = 0,
+    int ActionsRecorded = 0)
 {
     public static readonly ImportJobCounters Empty = new(0, 0, 0, 0, 0, 0);
 
@@ -48,7 +61,8 @@ public sealed record ImportJobSnapshot(
     int Version,
     string? TenantId = null,
     string? ClientId = null,
-    Guid? DatasetId = null);
+    Guid? DatasetId = null,
+    ImportStatistics? Statistics = null);
 
 /// <summary>
 /// One processing run of a SPOL dataset. Tracks progress so a long import can be watched from the
@@ -75,6 +89,7 @@ public sealed class ImportJob
         TenantId = snapshot.TenantId;
         ClientId = snapshot.ClientId;
         DatasetId = snapshot.DatasetId;
+        Statistics = snapshot.Statistics;
     }
 
     public Guid Id { get; }
@@ -97,6 +112,9 @@ public sealed class ImportJob
     public ImportJobStatus Status { get; private set; }
 
     public ImportJobCounters Counters { get; private set; }
+
+    /// <summary>What the job has done in detail so far. Null for a job from before these were kept.</summary>
+    public ImportStatistics? Statistics { get; private set; }
 
     public string RequestedBy { get; }
 
@@ -144,7 +162,8 @@ public sealed class ImportJob
             HeartbeatAtUtc: null,
             FailureReason: null,
             Version: 1,
-            DatasetId: datasetId));
+            DatasetId: datasetId,
+            Statistics: ImportStatistics.Empty));
     }
 
     public static ImportJob FromSnapshot(ImportJobSnapshot snapshot)
@@ -156,7 +175,7 @@ public sealed class ImportJob
     public ImportJobSnapshot ToSnapshot() => new(
         Id, GroupId, FileName, BlobKey, Status, Counters, RequestedBy,
         CreatedAtUtc, StartedAtUtc, FinishedAtUtc, HeartbeatAtUtc, FailureReason, Version, TenantId, ClientId,
-        DatasetId);
+        DatasetId, Statistics);
 
     public Result<ImportJob> Start(DateTimeOffset now)
     {
@@ -172,12 +191,18 @@ public sealed class ImportJob
         return this;
     }
 
-    public Result<ImportJob> RecordProgress(ImportJobCounters delta, DateTimeOffset now)
+    /// <summary>Adds what a step of the job did to what it had done, in detail too when <paramref name="statistics"/> is given.</summary>
+    public Result<ImportJob> RecordProgress(ImportJobCounters delta, DateTimeOffset now, ImportStatistics? statistics = null)
     {
         ArgumentNullException.ThrowIfNull(delta);
         if (Status != ImportJobStatus.Processing)
         {
             return DomainErrors.ImportNotProcessing(Id, Status.ToString().ToLowerInvariant());
+        }
+
+        if (statistics is not null)
+        {
+            Statistics = (Statistics ?? ImportStatistics.Empty).Add(statistics);
         }
 
         Counters = Counters with
@@ -187,7 +212,12 @@ public sealed class ImportJob
             Unmatched = Counters.Unmatched + delta.Unmatched,
             DuplicatesCollapsed = Counters.DuplicatesCollapsed + delta.DuplicatesCollapsed,
             Invalid = Counters.Invalid + delta.Invalid,
-            UsersCreated = Counters.UsersCreated + delta.UsersCreated
+            UsersCreated = Counters.UsersCreated + delta.UsersCreated,
+            IssuesCreated = Counters.IssuesCreated + delta.IssuesCreated,
+            ClosedUnmatched = Counters.ClosedUnmatched + delta.ClosedUnmatched,
+            Locked = Counters.Locked + delta.Locked,
+            NoLongerFound = Counters.NoLongerFound + delta.NoLongerFound,
+            ActionsRecorded = Counters.ActionsRecorded + delta.ActionsRecorded
         };
 
         HeartbeatAtUtc = now;
@@ -195,11 +225,17 @@ public sealed class ImportJob
         return this;
     }
 
-    public Result<ImportJob> Complete(DateTimeOffset now)
+    /// <summary>Finishes the job. <paramref name="spolIssues"/> is how many issues raised from SPOL the group has now.</summary>
+    public Result<ImportJob> Complete(DateTimeOffset now, int? spolIssues = null)
     {
         if (Status != ImportJobStatus.Processing)
         {
             return DomainErrors.ImportNotProcessing(Id, Status.ToString().ToLowerInvariant());
+        }
+
+        if (spolIssues is { } count)
+        {
+            Statistics = (Statistics ?? ImportStatistics.Empty) with { SpolIssuesAtEnd = count };
         }
 
         Status = ImportJobStatus.Completed;
@@ -268,4 +304,13 @@ public static class ImportRejectionReasons
 
     /// <summary>The person named can't be assigned holdings, so the holding was left unassigned.</summary>
     public const string AssigneeNotAssignable = "assignee_not_assignable";
+
+    /// <summary>An item with no issue whose status Cleanse does not know, so no issue was made.</summary>
+    public const string UnknownStatus = "unknown_status";
+
+    /// <summary>The holding was changed in Cleanse, so what SPOL says about the item was not applied.</summary>
+    public const string HoldingLocked = "holding_locked";
+
+    /// <summary>A holding's items disagree on whether its keeper is assisted digital. Yes was taken.</summary>
+    public const string AssistedDigitalConflict = "assisted_digital_conflict";
 }

@@ -10,7 +10,8 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
     private const string Columns =
         "id, group_id, file_name, blob_key, status, total_rows, processed_rows, matched, " +
         "unmatched, duplicates_collapsed, invalid, requested_by, created_at_utc, started_at_utc, " +
-        "finished_at_utc, heartbeat_at_utc, failure_reason, version, tenant_id, client_id, dataset_id, users_created";
+        "finished_at_utc, heartbeat_at_utc, failure_reason, version, tenant_id, client_id, dataset_id, users_created, " +
+        "issues_created, closed_unmatched, locked, no_longer_found, actions_recorded, statistics";
 
     public async Task<ImportJob?> GetAsync(Guid id, CancellationToken cancellationToken = default)
     {
@@ -34,7 +35,8 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
             VALUES ($id, $group_id, $file_name, $blob_key, $status, $total_rows, $processed_rows,
                     $matched, $unmatched, $duplicates_collapsed, $invalid, $requested_by,
                     $created_at_utc, $started_at_utc, $finished_at_utc, $heartbeat_at_utc,
-                    $failure_reason, $version, $tenant_id, $client_id, $dataset_id, $users_created)
+                    $failure_reason, $version, $tenant_id, $client_id, $dataset_id, $users_created,
+                    $issues_created, $closed_unmatched, $locked, $no_longer_found, $actions_recorded, $statistics)
             """;
         Bind(command, job.ToSnapshot());
 
@@ -65,6 +67,12 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
                 duplicates_collapsed = $duplicates_collapsed,
                 invalid = $invalid,
                 users_created = $users_created,
+                issues_created = $issues_created,
+                closed_unmatched = $closed_unmatched,
+                locked = $locked,
+                no_longer_found = $no_longer_found,
+                actions_recorded = $actions_recorded,
+                statistics = $statistics,
                 started_at_utc = $started_at_utc,
                 finished_at_utc = $finished_at_utc,
                 heartbeat_at_utc = $heartbeat_at_utc,
@@ -314,7 +322,12 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
             reader.GetInt32(8),
             reader.GetInt32(9),
             reader.GetInt32(10),
-            reader.GetInt32(21)),
+            reader.GetInt32(21),
+            reader.GetInt32(22),
+            reader.GetInt32(23),
+            reader.GetInt32(24),
+            reader.GetInt32(25),
+            reader.GetInt32(26)),
         reader.GetString(11),
         SqliteMappings.ToTimestamp(reader.GetString(12)),
         reader.IsDBNull(13) ? null : SqliteMappings.ToTimestamp(reader.GetString(13)),
@@ -324,7 +337,8 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
         reader.GetInt32(17),
         reader.IsDBNull(18) ? null : reader.GetString(18),
         reader.IsDBNull(19) ? null : reader.GetString(19),
-        reader.IsDBNull(20) ? null : Guid.Parse(reader.GetString(20))));
+        reader.IsDBNull(20) ? null : Guid.Parse(reader.GetString(20)),
+        reader.IsDBNull(27) ? null : SqliteMappings.DeserialiseStatistics(reader.GetString(27))));
 
     private static void Bind(SqliteCommand command, ImportJobSnapshot snapshot)
     {
@@ -336,6 +350,12 @@ internal sealed class SqliteImportJobStore(CleanseSqliteDatabase database) : IIm
         command.Bind("$blob_key", snapshot.BlobKey ?? string.Empty);
         command.Bind("$dataset_id", snapshot.DatasetId?.ToString());
         command.Bind("$users_created", snapshot.Counters.UsersCreated);
+        command.Bind("$issues_created", snapshot.Counters.IssuesCreated);
+        command.Bind("$closed_unmatched", snapshot.Counters.ClosedUnmatched);
+        command.Bind("$locked", snapshot.Counters.Locked);
+        command.Bind("$no_longer_found", snapshot.Counters.NoLongerFound);
+        command.Bind("$actions_recorded", snapshot.Counters.ActionsRecorded);
+        command.Bind("$statistics", SqliteMappings.SerialiseStatistics(snapshot.Statistics));
         command.Bind("$status", snapshot.Status.ToString());
         command.Bind("$total_rows", snapshot.Counters.TotalRows);
         command.Bind("$processed_rows", snapshot.Counters.ProcessedRows);

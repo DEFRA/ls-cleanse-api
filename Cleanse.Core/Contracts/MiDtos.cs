@@ -5,6 +5,8 @@ namespace Cleanse.Core.Contracts;
 /// them up to date; <see cref="BuiltAtUtc"/> is when they were last rebuilt. Stale means no
 /// refresh has confirmed them for a while, so the latest changes may be missing. Building means
 /// a rebuild has been asked for and has not finished; the figures shown until then are the old ones.
+/// <see cref="ActivityFromUtc"/> is when the earliest action or note was recorded: actions from
+/// SPOL can be older than the history, and the work figures reach back to them.
 /// </summary>
 public sealed record MiStatusDto(
     string GroupId,
@@ -17,7 +19,8 @@ public sealed record MiStatusDto(
     int? Events,
     int? Mismatches,
     bool Stale,
-    bool Building = false);
+    bool Building = false,
+    DateTimeOffset? ActivityFromUtc = null);
 
 /// <summary>
 /// The whole UK days shown, both ends included, and the period of the same length before them.

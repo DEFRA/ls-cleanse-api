@@ -48,8 +48,13 @@ detected again on a later night updates the same record: its notes, workflow sta
 are kept. When a run completes, issues in the group that the run did not detect again are set to
 `Inactive`, again without changing their workflow status.
 
+An issue can also be raised from SPOL, when an item open there matches no issue (`spolExclusive`).
+The rules never update or sweep it, even if they find the same anomaly, so it stays open until
+someone closes it in Cleanse.
+
 Caseworkers work a holding (a CPH within a rule group) as a unit. The holding owns the assignee,
-notes and recorded actions; its status is worked out from its active issues whenever it is read:
+notes, recorded actions and whether its keeper is assisted digital; its status is worked out from
+its active issues whenever it is read:
 
 | Holding status | When                                                  |
 | -------------- | ----------------------------------------------------- |
@@ -61,15 +66,16 @@ An active issue still In progress makes its holding `in-progress`, until the sta
 moved it to To do.
 
 Every change to an issue is recorded in an append-only audit trail with before and after values,
-and so is every change to a holding's assignee, to the admin lists and to the settings. Case work
-recorded before holdings existed — comments, letters sent, phone calls — is kept as issue history
-and shown on the holding. An issue can be suppressed until a date; a maintenance sweep returns
-lapsed suppressions to the queue.
+and so is every change to a holding's assignee and assisted digital flag, to the admin lists and to
+the settings. Case work recorded before holdings existed — comments, letters sent, phone calls — is
+kept as issue history and shown on the holding. An issue can be suppressed until a date; a
+maintenance sweep returns lapsed suppressions to the queue.
 
 Some issues come from a passing mismatch between CTS and SAM that clears itself within days. A
 search can ask to leave out issues raised fewer than `minimumIssueAgeDays` days ago (an admin
 setting, 14 by default), and those the rules closed before they reached that age, so that
-caseworkers only see issues that have lasted.
+caseworkers only see issues that have lasted. An issue raised from SPOL is never left out: SPOL had
+it open already.
 
 ### Rules
 
@@ -136,7 +142,7 @@ Two authentication schemes are supported:
 
 | Method   | Route                             | Purpose                                                                                                        |
 | -------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/v1/issues`                      | Search and page. Filter by group, rule, run, status, workflow status, the holding's assignee, date ranges and a search term. `applyMinimumAge=true` leaves out issues younger than the minimum issue age. |
+| `GET`    | `/v1/issues`                      | Search and page. Filter by group, rule, run, status, workflow status, the holding's assignee, date ranges and a search term. `assistedDigital=only` keeps issues whose holding is assisted digital, and `assistedDigital=exclude` the rest. `spolExclusive=true` keeps the issues raised from SPOL, and `spolExclusive=false` those the rules raised. `applyMinimumAge=true` leaves out issues younger than the minimum issue age. |
 | `GET`    | `/v1/issues/by-cph`               | The same search, grouped by CPH. Pages count CPHs, newest activity first, each carrying all its issues and its holding's status and assignee. |
 | `GET`    | `/v1/issues/{id}`                 | Fetch one issue.                                                                                               |
 | `PUT`    | `/v1/issues/{id}/notes`           | Replace the notes.                                                                                             |
@@ -156,11 +162,16 @@ A CPH contains slashes, so it is passed in the query string or the body, never t
 
 | Method | Route                          | Purpose                                                                                                   |
 | ------ | ------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/v1/holdings?groupId&cph`     | Every issue at the CPH, open first, with the holding's status, assignee, notes and history.              |
-| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. SPOL imports then leave the assignment alone. Someone who can't be assigned holdings is refused, unless the holding is already theirs. |
+| `GET`  | `/v1/holdings?groupId&cph`     | Every issue at the CPH, open first, with the holding's status, assignee, assisted digital flag, notes and history. |
+| `PUT`  | `/v1/holdings/assignee`        | Assign the holding to a known user, or unassign it. Someone who can't be assigned holdings is refused, unless the holding is already theirs. |
+| `PUT`  | `/v1/holdings/assisted-digital` | Say whether the holding's keeper is assisted digital, at the `expectedVersion` that was read.            |
 | `POST` | `/v1/holdings/notes`           | Add a note. Notes are never edited or removed.                                                           |
 | `POST` | `/v1/holdings/actions`         | Record one or more actions, of types from the `action-types` list, with an optional note.               |
 | `POST` | `/v1/holdings/workflow-status` | Give several of the holding's issues one new status, all or none, with a reason, end date and note as needed. |
+
+Any change made in Cleanse to a holding or to one of its issues locks the holding against SPOL
+imports (`spolLockedAtUtc`): a status, suppression, note, priority or case action, an assignee or
+the assisted digital flag. Locking moves the holding's version on once.
 
 The front-end acts for a signed-in person, and names them in the `x-cleanse-user-id` header so the
 audit trail, notes and actions show the person rather than the service. Only callers allowed to use
@@ -211,8 +222,8 @@ the background.
 | `DELETE` | `/v1/datasets/{id}`             | Delete it with its rows. Its import jobs and their reports stay. `409` while it is being processed.       |
 | `POST`   | `/v1/datasets/{id}/process`     | Start an import job for a group. `409` unless the dataset is Ready, or while the group has an import running. |
 | `GET`    | `/v1/imports`                   | Import jobs, newest first. Filter by `groupId` or `datasetId`.                                            |
-| `GET`    | `/v1/imports/{id}`              | A job's status, progress and counts, including the users it added.                                        |
-| `GET`    | `/v1/imports/{id}/rejections`   | Its report: items with no matching issue or no usable key, and warnings, by SharePoint item ID.           |
+| `GET`    | `/v1/imports/{id}`              | A job's status, progress and counts, including the users it added and the issues it raised, and its `statistics` (see below). |
+| `GET`    | `/v1/imports/{id}/rejections`   | Its report: items it could not apply or did not apply, and warnings, by SharePoint item ID.               |
 
 A page is `{ "loadId", "page", "pageCount", "totalRows", "rows" }`, each row one list item with all
 48 columns, as the connector writes them. The first page of a new `loadId` replaces the dataset's
@@ -223,11 +234,56 @@ value over 64,000 characters refuses the whole page with a `400` that names the 
 Nothing can be loaded while the dataset is being processed.
 
 Processing first adds everyone in Assigned to who has an email address and is not yet a user, named
-as SharePoint names them, then applies the rows as the file upload did: workflow status, SPOL notes,
-priority, date received, contact dates as history, and the holding's assignee, matched by email and
-then by name. A holding SPOL gives to someone who can't be assigned holdings is left unassigned,
-with a warning. Only the front-end may call these endpoints. Datasets hold keepers' contact details,
-so delete one once it has been processed. A reset keeps datasets, and deletes their import jobs.
+as SharePoint names them. It then applies the items a holding at a time, and running it again
+changes nothing:
+
+| Item                                   | Has an issue                                                       | Has none                                   |
+| -------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------ |
+| New or In progress                     | The issue is To do. One the rules no longer find stays inactive (`noLongerFound`). | An issue is raised from SPOL (`issuesCreated`). |
+| Completed                              | The issue is Resolved.                                             | Ignored, and counted (`closedUnmatched`).  |
+| Unable to action                       | The issue is Can't resolve.                                        | Ignored, and counted (`closedUnmatched`).  |
+
+An issue also takes the item's SPOL notes, priority and date received. One raised from SPOL is for
+the item's rule and CPH, under the id the rules would give it, with SPOL's contact details as its
+context. An item whose status Cleanse does not know (`unknown_status`), or whose CPH is not a CPH
+(`invalid_row`), raises nothing. Each holding takes its assignee, matched by email and then by
+name, and is assisted digital if any of its items says so (`assisted_digital_conflict` when they
+disagree). A holding SPOL gives to someone who can't be assigned holdings is left unassigned, with a
+warning.
+
+The contact dates become actions at the holding: 1st, 2nd and 3rd Contact Date are Phone call, and
+Letter/email sent is Letter sent. There is one of each a UK day at a holding, credited to the person
+SPOL had the item with, and the import adds either action type if the list lacks it. Processing
+again replaces a holding's SPOL actions, so a date taken out of SPOL goes too.
+
+A holding locked by a change in Cleanse keeps that change: the import changes nothing about the
+holding or its issues, and reports what SPOL has that it did not apply (`holding_locked`, counted in
+`locked`). Its SPOL actions are still added, and never removed. Only the front-end may call these
+endpoints. Datasets hold keepers' contact details, so delete one once it has been processed. A
+reset keeps datasets, and deletes their import jobs.
+
+A job's `statistics` say what it did in full, and fill in as it runs:
+
+- `statuses`: for each status as SPOL writes it, the Cleanse status it maps to (none for a status
+  Cleanse does not know) and what became of its items: applied to an issue (and how many of those
+  changed the issue's status), not applied because the holding was changed in Cleanse, raised as
+  an issue, ignored, or not applied at all. Duplicates are collapsed first.
+- `statusChanges`: the issues whose status changed, by the status before and after.
+  `issuesOtherwiseChanged` took only new notes, priority, date received or details, and
+  `issuesUnchanged` nothing at all.
+- `spolIssuesMatched`: items matching an issue an earlier import raised from SPOL, and
+  `spolIssuesAtEnd`: the issues raised from SPOL the group had when the import finished.
+- `holdings`, `holdingsLocked`, `assigneesChanged`, and how many holdings SPOL says are assisted
+  digital or not, and how many the import changed.
+- `peopleNamed`: the people Assigned to names by email address, users or not.
+- `actionTypesAdded` (only the first import adds Phone call and Letter sent), `actions` by type,
+  and of those `actionsAdded` for the first time, with `actionsRemoved` because their date has
+  gone from SPOL.
+- `reports`: the report's entries by reason. The report keeps only the first
+  `Imports:MaxRejectionsRecorded` (1,000) of each warning found before any item is applied, such
+  as suspect dates; these counts include the rest.
+
+A job from before `statistics` were kept has none.
 
 ### Runs and rules
 
@@ -256,18 +312,21 @@ that a background refresh keeps up to date, so a request never replays the histo
 | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------- |
 | `GET`  | `/v1/groups/{groupId}/mi/work`     | Work done in Cleanse over a period: outcomes, actions and notes, by person, type, reason and rule. |
 | `GET`  | `/v1/groups/{groupId}/mi/backlog`  | How the issues, or with `unit=holdings` the holdings, stood over a period, whoever changed them. |
-| `GET`  | `/v1/groups/{groupId}/mi/status`   | When the figures were last brought up to date, where the history starts, and whether a rebuild is under way. |
+| `GET`  | `/v1/groups/{groupId}/mi/status`   | When the figures were last brought up to date, where the history and the actions start, and whether a rebuild is under way. |
 | `POST` | `/v1/groups/{groupId}/mi/rebuild`  | Rebuild the figures from the history, in the background. Returns `202` at once.             |
 
 `from` and `to` are UK dates (`yyyy-MM-dd`), both included, and default to the last 7 days, cut to
-where the history starts. `interval` is `day`, `week` (from Monday) or `month`. Work also takes
+where the history starts; for work, to where the history or the actions start, whichever is
+earlier. `interval` is `day`, `week` (from Monday) or `month`. Work also takes
 `ruleId` and `userId`; the backlog takes `ruleId` (issues only) and `unit`. Anything invalid, or more
 than 400 points, is a `400` that says why, and a group other than the configured one is a `404`.
 Only changes people made in Cleanse count as work: changes from the rules, SPOL and suppressions
-ending are not anyone's work, though they move the backlog. The work figures name people, so only
-the front-end may read them or ask for a rebuild. A holding is stalled when it is To do and assigned,
-and nothing has been recorded against it for 14 days, counted from when it was assigned or opened if
-that was later.
+ending are not anyone's work, though they move the backlog. The exception is the actions an import
+records from SPOL's contact dates: they count, on the day they were made, for the person they are
+credited to (`activityFromUtc` is the earliest), but not as holdings worked. The work figures name
+people, so only the front-end may read them or ask for a rebuild. A holding is stalled when it is
+To do and assigned, and nothing has been recorded against it for 14 days, counted from when it was
+assigned or opened if that was later.
 
 Every refresh rebuilds the whole summary in Cleanse.Core, the same way in every store, when a cheap
 fingerprint of the history has changed, and at least once a day. The summary is replaced in one

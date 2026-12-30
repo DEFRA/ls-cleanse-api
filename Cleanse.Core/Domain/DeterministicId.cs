@@ -51,6 +51,21 @@ public static class DeterministicId
             ExternalHistoryNamespace,
             $"{issueId.Value}|{source}|{column}|{at.ToUniversalTime():O}");
 
+    /// <summary>Namespace for the actions an import records from SPOL's contact dates.</summary>
+    public static readonly Guid SpolActionNamespace =
+        new("3c6f0d52-9e1b-4c8a-b7d4-2a5e91f06c3b");
+
+    /// <summary>
+    /// One action per holding, kind of action and UK day: SPOL's dates have no time, and the same
+    /// call written on several items at a holding is still one call.
+    /// </summary>
+    public static Guid ForSpolAction(HoldingKey holding, string kind, DateOnly day) =>
+        Create(SpolActionNamespace, FormattableString.Invariant($"action|{holding.GroupId}|{holding.Cph}|{kind}|{day:yyyy-MM-dd}"));
+
+    /// <summary>The batch a holding's SPOL actions on one day, credited to one person, share.</summary>
+    public static Guid ForSpolActionBatch(HoldingKey holding, DateOnly day, Guid? creditedUserId) =>
+        Create(SpolActionNamespace, FormattableString.Invariant($"batch|{holding.GroupId}|{holding.Cph}|{day:yyyy-MM-dd}|{creditedUserId}"));
+
     private static void ToBigEndian(byte[] guidBytes)
     {
         if (!BitConverter.IsLittleEndian)

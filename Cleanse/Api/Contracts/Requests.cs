@@ -56,6 +56,13 @@ public sealed record AssignHoldingRequest(
     Guid? UserId,
     int? ExpectedVersion);
 
+/// <summary>Whether the holding's keeper is assisted digital.</summary>
+public sealed record SetHoldingAssistedDigitalRequest(
+    [property: Required] string GroupId,
+    [property: Required] string Cph,
+    [property: Required] bool? AssistedDigital,
+    int? ExpectedVersion);
+
 public sealed record AddHoldingNoteRequest(
     [property: Required] string GroupId,
     [property: Required] string Cph,
